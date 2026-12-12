@@ -53,7 +53,7 @@ fn modules() -> Vec<Module> {
 const FRESH: Duration = Duration::from_millis(900);
 /// Waited for at most this long; a slower one is read on in the background, kept, and sent when the directory is read
 /// again (provider.rs: watched directories, round)
-const WAIT: Duration = Duration::from_millis(25);
+const WAIT: Duration = Duration::from_millis(5);
 
 type Answer = Option<Result<J, String>>;
 

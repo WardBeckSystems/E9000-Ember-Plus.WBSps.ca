@@ -151,6 +151,12 @@ export class EmberView {
       this.post({ connect: { addr: this.addr, path: this.pick, target: tg, sources: [src], operation: on ? 'disconnect' : one ? 'absolute' : 'connect' } });
       return;
     }
+    if (act === 'xconnect') {
+      const tg = Number(this.el.querySelector<HTMLSelectElement>('[data-em-xt]')?.value), src = Number(this.el.querySelector<HTMLSelectElement>('[data-em-xs]')?.value);
+      const one = this.at(this.pick)?.matrixType !== 2;
+      this.post({ connect: { addr: this.addr, path: this.pick, target: tg, sources: [src], operation: one ? 'absolute' : 'connect' } });
+      return;
+    }
     if (act === 'invoke') {
       const x = this.at(this.pick);
       const args = [...this.el.querySelectorAll<HTMLInputElement>('[data-em-arg]')].map((i) => i.value);
@@ -213,6 +219,9 @@ export class EmberView {
     }
     const d = this.d;
     if (!d) return;
+    // not under a hand that is picking or typing
+    const f = document.activeElement;
+    if (f && this.el.contains(f) && /^(SELECT|INPUT|TEXTAREA)$/.test(f.tagName)) return;
     const tx = d.transmit ?? {}, rx = d.receive ?? {}, open = rx.open, test = d.test;
     const key = JSON.stringify([tx, rx.providers, this.addr, [...this.expand], this.pick, this.editing, open?.state, open?.error, open?.elements, open?.results?.length, test]);
     if (key === this.key) return;
@@ -314,21 +323,34 @@ export class EmberView {
     return `${tools}${rows.map(([k, v]) => `<div class="em-prop"><span class="em-pname">${esc(k)}</span><span class="em-v">${esc(v)}</span></div>`).join('')}<div class="em-msg" data-em-msg></div>`;
   }
 
-  /** a matrix: a lamp a crosspoint, lit where connected; click to connect or disconnect */
+  /** a matrix: a lamp a crosspoint, lit where connected, click to connect or disconnect; too big for that (the
+   *  router's hundreds of flows), each target with what it takes (× takes one off) and a bar to connect one more */
   private grid(m: any): string {
     const ts: number[] = m.targets ?? Array.from({ length: m.targetCount ?? 0 }, (_, i) => i);
     const ss: number[] = m.sources ?? Array.from({ length: m.sourceCount ?? 0 }, (_, i) => i);
-    if (!ts.length || !ss.length || ts.length * ss.length > 6000) return '';
+    if (!ts.length || !ss.length) return '';
     const base = this.labelsOf(m)[0];
     const name = (side: 1 | 2, n: number) => (base ? this.at(`${base}.${side}.${n}`)?.value : '') || `${side === 1 ? 'T' : 'S'}${n}`;
     const on = new Set<string>();
     (m.connections ?? []).forEach((c: any) => (c.sources ?? []).forEach((s: number) => on.add(`${c.target}:${s}`)));
-    const head = ss.map((s) => `<th title="${esc(name(2, s))}"><span>${esc(name(2, s))}</span></th>`).join('');
-    const body = ts.map((t) => `<tr><th title="${esc(name(1, t))}">${esc(name(1, t))}</th>${ss.map((s) => {
-      const k = `${t}:${s}`;
-      return `<td class="${on.has(k) ? 'em-xp-on' : ''}" data-em-xp="${k}" title="${esc(`${name(1, t)} ← ${name(2, s)}`)}"></td>`;
-    }).join('')}</tr>`).join('');
-    return `<div class="em-grid"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    if (ts.length * ss.length <= 2500) {
+      const head = ss.map((s) => `<th title="${esc(name(2, s))}"><span>${esc(name(2, s))}</span></th>`).join('');
+      const body = ts.map((t) => `<tr><th title="${esc(name(1, t))}">${esc(name(1, t))}</th>${ss.map((s) => {
+        const k = `${t}:${s}`;
+        return `<td class="${on.has(k) ? 'em-xp-on' : ''}" data-em-xp="${k}" title="${esc(`${name(1, t)} ← ${name(2, s)}`)}"></td>`;
+      }).join('')}</tr>`).join('');
+      return `<div class="em-grid"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    }
+    const opt = (side: 1 | 2, list: number[]) => list.map((n) => `<option value="${n}">${esc(name(side, n))}</option>`).join('');
+    const bar = `<div class="em-xbar"><select data-em-xt aria-label="Target">${opt(1, ts)}</select><select data-em-xs aria-label="Source">${opt(2, ss)}</select>
+      <button type="button" class="dv-btn" data-em-act="xconnect">CONNECT</button></div>`;
+    const rows = ts.map((t) => {
+      const got = (m.connections ?? []).find((c: any) => c.target === t)?.sources ?? [];
+      return `<div class="em-xrow${got.length ? ' em-xrow-on' : ''}"><span class="em-xt">${esc(name(1, t))}</span><span class="em-xs">${got.length
+        ? got.map((s: number) => `<span class="em-xchip">${esc(name(2, s))}<button type="button" class="dv-x" data-em-xp="${t}:${s}" aria-label="Disconnect ${esc(name(2, s))}">×</button></span>`).join('')
+        : '—'}</span></div>`;
+    }).join('');
+    return `${bar}<div class="em-xlist">${rows}</div>`;
   }
 
   /** What a control here is on the TAP, for the card a resting pointer opens. */

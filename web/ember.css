@@ -45,6 +45,15 @@
 .em-grid td { width: 9px; height: 9px; min-width: 9px; border: 1px solid var(--wbs-strip-rule, #d2cdbd); background: #2a2a2a; cursor: pointer; }
 .em-grid td:hover { box-shadow: inset 0 0 0 1px #f97316; }
 .em-grid td.em-xp-on { background: #22c55e; box-shadow: 0 0 4px rgba(34, 197, 94, 0.8); }
+/* a big matrix: a bar to connect, each target with what it takes */
+.em-xbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 3px; margin-bottom: 3px; }
+.em-xbar select { min-width: 0; font: inherit; }
+.em-xlist { max-height: 55%; overflow: auto; margin-bottom: 4px; }
+.em-xrow { display: grid; grid-template-columns: minmax(6em, 32%) minmax(0, 1fr); gap: 4px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.em-xt { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.em-xrow:not(.em-xrow-on) .em-xs { opacity: 0.5; }
+.em-xchip { display: inline-flex; align-items: center; gap: 2px; margin: 0 4px 1px 0; padding: 0 3px; border-radius: 2px; background: #22c55e; color: #04220f; }
+.em-xchip .dv-x { padding: 0 2px; line-height: 1; }
 /* the tester: a lamp a check */
 .em-head { font-weight: 800; padding-bottom: 2px; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); overflow-wrap: anywhere; }
 .em-check { display: grid; grid-template-columns: 10px auto minmax(0, 1fr); gap: 4px; align-items: start; padding: 2px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
