@@ -1,0 +1,24 @@
+[package]
+name = "wbs-ember"
+description = "Ember+: the WBS Ember tree (a provider of every Tap module's NMOS IS-12 device and the connections), an Ember+ viewer and a tester"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+name = "wbs_ember"
+
+[dependencies]
+serde_json.workspace = true
+mdns-sd.workspace = true
+wbs-common.workspace = true
+wbs-log.workspace = true
+wbs-net.workspace = true
+wbs-plugin.workspace = true
+wbs-sdp.workspace = true
+wbs-is12.workspace = true
+
+[build-dependencies]
+wbs-plugin-build.workspace = true

@@ -1,0 +1,9 @@
+{
+  "views": [
+    {"view": "discovery", "page": {".em-node": 1, ".em-viewer": 1, ".em-test": 1}}
+  ],
+  "rust": {"crates": ["wbs-ember"]},
+  "api": [
+    {"path": "/api/ember", "keys": ["transmit", "receive", "test", "events"]}
+  ]
+}

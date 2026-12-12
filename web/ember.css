@@ -1,0 +1,56 @@
+/*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
+/* EMBER+ in the Discovery bay: its modules laid out as css/components/discovery.css, the viewer's tree and fields and
+   the tester's checks on the strip card, in the theme's tokens */
+.em-rack { display: flex; flex: none; }
+.routing-unit .em-rack { display: contents; }
+.em-keys { display: flex; flex-direction: column; gap: 4px; }
+.em-keys .dv-key { padding: 3px 5px; }
+.em-keys .dv-key.em-warn { color: #1c1200; background: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.7); }
+.em-mode { font: 700 0.55rem ui-monospace, monospace; letter-spacing: 0.04em; opacity: 0.85; overflow-wrap: anywhere; }
+.em-node .dv-add { margin-top: auto; }
+.em-node .dv-btn { color: var(--wbs-ink, #e6eaee); border-color: currentColor; }
+.dv-m498.em-viewer { width: 380px; }
+.dv-m498.em-test { width: 220px; }
+.em-hint { opacity: 0.7; padding: 4px 2px; white-space: normal; }
+.em-tree, .em-props, .em-checks {
+  min-height: 0; overflow: auto; box-sizing: border-box; padding: 2px 4px;
+  background: var(--wbs-strip, #f4f1e6); color: var(--wbs-strip-ink, #111); border: 1px solid var(--wbs-strip-edge, #9a968a);
+  font: 600 0.58rem/1.35 ui-monospace, monospace;
+}
+.em-tree { flex: 0 1 50%; }
+.em-props { flex: 1 1 50%; }
+.em-checks { flex: 1 1 auto; }
+.em-el { display: grid; grid-template-columns: 1em auto minmax(0, 1fr); gap: 4px; padding: 1px 0 1px calc(var(--em-depth, 0) * 10px); cursor: pointer; white-space: nowrap; }
+.em-el:hover { box-shadow: inset 0 0 0 1px #f97316; }
+.em-el.em-on { background: #ffe14d; }
+.em-caret { color: var(--wbs-strip-sub, #444); text-align: center; }
+.em-id { font-weight: 800; overflow: hidden; text-overflow: ellipsis; }
+.em-val { color: var(--wbs-strip-sub, #444); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.em-prop { display: grid; grid-template-columns: minmax(5em, 30%) minmax(0, 1fr); gap: 6px; padding: 1px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.em-pname { color: var(--wbs-strip-sub, #444); }
+.em-v { overflow-wrap: anywhere; max-height: 6.8em; overflow: hidden; }
+.em-rw { cursor: text; }
+.em-rw .em-pname { color: var(--wbs-strip-ink, #111); font-weight: 800; }
+.em-rw:hover { box-shadow: inset 0 0 0 1px #f97316; }
+.em-edit { width: 100%; box-sizing: border-box; font: inherit; padding: 0 2px; }
+.em-props .dv-add input { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 2px; }
+.em-props .dv-btn { color: var(--wbs-strip-ink, #111); border-color: var(--wbs-strip-edge, #9a968a); }
+.em-msg { font-weight: 700; padding-top: 2px; }
+/* a matrix: crosspoints as lamps, lit (green) where connected */
+.em-grid { overflow: auto; max-height: 60%; margin-bottom: 4px; }
+.em-grid table { border-collapse: collapse; font-size: 0.5rem; }
+.em-grid th { font-weight: 700; padding: 0 3px; white-space: nowrap; max-width: 9em; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.em-grid thead th { height: 6em; vertical-align: bottom; }
+.em-grid thead th span { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); max-height: 6em; overflow: hidden; }
+.em-grid td { width: 9px; height: 9px; min-width: 9px; border: 1px solid var(--wbs-strip-rule, #d2cdbd); background: #2a2a2a; cursor: pointer; }
+.em-grid td:hover { box-shadow: inset 0 0 0 1px #f97316; }
+.em-grid td.em-xp-on { background: #22c55e; box-shadow: 0 0 4px rgba(34, 197, 94, 0.8); }
+/* the tester: a lamp a check */
+.em-head { font-weight: 800; padding-bottom: 2px; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); overflow-wrap: anywhere; }
+.em-check { display: grid; grid-template-columns: 10px auto minmax(0, 1fr); gap: 4px; align-items: start; padding: 2px 0; border-bottom: 1px solid var(--wbs-strip-rule, #d2cdbd); }
+.em-lamp { width: 8px; height: 8px; margin-top: 1px; border-radius: 50%; background: #555; }
+.em-g-pass .em-lamp { background: #22c55e; box-shadow: 0 0 4px rgba(34, 197, 94, 0.8); }
+.em-g-warn .em-lamp { background: #facc15; box-shadow: 0 0 4px rgba(250, 204, 21, 0.8); }
+.em-g-fail .em-lamp { background: #ef4444; box-shadow: 0 0 4px rgba(239, 68, 68, 0.9); }
+.em-cname { font-weight: 800; }
+.em-detail { color: var(--wbs-strip-sub, #444); font-weight: 500; overflow-wrap: anywhere; }

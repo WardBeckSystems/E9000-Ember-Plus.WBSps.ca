@@ -1,0 +1,609 @@
+// Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
+//! Glow, the Ember+ DTD (2.50): nodes, parameters, matrices (targets, sources, connections, labels), functions
+//! (invocations and their results) and commands (GetDirectory, Subscribe, Unsubscribe, Invoke), written as BER and
+//! read back. Reading takes both forms a provider may use: the nested one (numbers under their parents) and the
+//! qualified one (each element by its whole path); every element read comes out with its whole path.
+
+use crate::ber::{self, Tlv, APPLICATION, UNIVERSAL};
+use serde_json::{json, Value as J};
+
+// application tags
+pub const ROOT: u32 = 0;
+pub const PARAMETER: u32 = 1;
+pub const COMMAND: u32 = 2;
+pub const NODE: u32 = 3;
+pub const ELEMENT_COLLECTION: u32 = 4;
+pub const STRING_INTEGER_PAIR: u32 = 7;
+pub const STRING_INTEGER_COLLECTION: u32 = 8;
+pub const QUALIFIED_PARAMETER: u32 = 9;
+pub const QUALIFIED_NODE: u32 = 10;
+pub const ROOT_ELEMENT_COLLECTION: u32 = 11;
+pub const MATRIX: u32 = 13;
+pub const TARGET: u32 = 14;
+pub const SOURCE: u32 = 15;
+pub const CONNECTION: u32 = 16;
+pub const QUALIFIED_MATRIX: u32 = 17;
+pub const LABEL: u32 = 18;
+pub const FUNCTION: u32 = 19;
+pub const QUALIFIED_FUNCTION: u32 = 20;
+pub const TUPLE_ITEM: u32 = 21;
+pub const INVOCATION: u32 = 22;
+pub const INVOCATION_RESULT: u32 = 23;
+
+// commands
+pub const SUBSCRIBE: i64 = 30;
+pub const UNSUBSCRIBE: i64 = 31;
+pub const GET_DIRECTORY: i64 = 32;
+pub const INVOKE: i64 = 33;
+
+// parameter types
+pub const T_INTEGER: i64 = 1;
+pub const T_REAL: i64 = 2;
+pub const T_STRING: i64 = 3;
+pub const T_BOOLEAN: i64 = 4;
+pub const T_TRIGGER: i64 = 5;
+pub const T_ENUM: i64 = 6;
+pub const T_OCTETS: i64 = 7;
+
+// access
+pub const A_READ: i64 = 1;
+pub const A_WRITE: i64 = 2;
+pub const A_READ_WRITE: i64 = 3;
+
+// matrices
+pub const ONE_TO_N: i64 = 0;
+pub const ONE_TO_ONE: i64 = 1;
+pub const N_TO_N: i64 = 2;
+pub const OP_ABSOLUTE: i64 = 0;
+pub const OP_CONNECT: i64 = 1;
+pub const OP_DISCONNECT: i64 = 2;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Int(i64),
+    Real(f64),
+    Str(String),
+    Bool(bool),
+    Octets(Vec<u8>),
+    Null,
+}
+
+impl Value {
+    pub fn tlv(&self) -> Tlv {
+        match self {
+            Value::Int(v) => Tlv::int(*v),
+            Value::Real(v) => Tlv::real(*v),
+            Value::Str(s) => Tlv::utf8(s),
+            Value::Bool(b) => Tlv::boolean(*b),
+            Value::Octets(b) => Tlv::octets(b),
+            Value::Null => Tlv::null(),
+        }
+    }
+    pub fn of(t: &Tlv) -> Option<Value> {
+        if t.class != UNIVERSAL {
+            return None;
+        }
+        Some(match t.tag {
+            ber::INTEGER => Value::Int(t.as_int()?),
+            ber::REAL => Value::Real(ber::real_of(t.bytes())?),
+            ber::UTF8 => Value::Str(t.as_str()?),
+            ber::BOOLEAN => Value::Bool(t.as_bool()?),
+            ber::OCTET_STRING => Value::Octets(t.bytes().to_vec()),
+            ber::NULL => Value::Null,
+            _ => return None,
+        })
+    }
+    pub fn json(&self) -> J {
+        match self {
+            Value::Int(v) => json!(v),
+            Value::Real(v) if v.is_finite() => json!(v),
+            Value::Real(v) => json!(v.to_string()),
+            Value::Str(s) => json!(s),
+            Value::Bool(b) => json!(b),
+            Value::Octets(b) => json!(b.iter().map(|x| format!("{x:02x}")).collect::<String>()),
+            Value::Null => J::Null,
+        }
+    }
+    /// A JSON value as the parameter's type wants it.
+    pub fn from_json(v: &J, ptype: Option<i64>) -> Option<Value> {
+        Some(match (ptype, v) {
+            (_, J::Null) => Value::Null,
+            (Some(T_BOOLEAN), J::Bool(b)) => Value::Bool(*b),
+            (Some(T_BOOLEAN), J::String(s)) => Value::Bool(matches!(s.trim().to_lowercase().as_str(), "1" | "true" | "on" | "yes")),
+            (Some(T_BOOLEAN), J::Number(n)) => Value::Bool(n.as_f64()? != 0.0),
+            (Some(T_INTEGER | T_ENUM), J::Number(n)) => Value::Int(n.as_i64().or_else(|| n.as_f64().map(|f| f.round() as i64))?),
+            (Some(T_INTEGER | T_ENUM), J::String(s)) => Value::Int(s.trim().parse().ok()?),
+            (Some(T_REAL), J::Number(n)) => Value::Real(n.as_f64()?),
+            (Some(T_REAL), J::String(s)) => Value::Real(s.trim().parse().ok()?),
+            (Some(T_STRING), J::String(s)) => Value::Str(s.clone()),
+            (Some(T_STRING), other) => Value::Str(other.to_string()),
+            (_, J::Bool(b)) => Value::Bool(*b),
+            (_, J::Number(n)) => n.as_i64().map(Value::Int).or_else(|| n.as_f64().map(Value::Real))?,
+            (_, J::String(s)) => Value::Str(s.clone()),
+            _ => return None,
+        })
+    }
+    pub fn type_of(&self) -> i64 {
+        match self {
+            Value::Int(_) => T_INTEGER,
+            Value::Real(_) => T_REAL,
+            Value::Str(_) => T_STRING,
+            Value::Bool(_) => T_BOOLEAN,
+            Value::Octets(_) => T_OCTETS,
+            Value::Null => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Node,
+    Parameter,
+    Matrix,
+    Function,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Node => "node",
+            Kind::Parameter => "parameter",
+            Kind::Matrix => "matrix",
+            Kind::Function => "function",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Connection {
+    pub target: u32,
+    pub sources: Vec<u32>,
+    pub operation: Option<i64>,
+    pub disposition: Option<i64>,
+}
+
+/// One element: what any kind may carry (the rest left None).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element {
+    pub kind: Kind,
+    pub path: Vec<u32>,
+    pub identifier: Option<String>,
+    pub description: Option<String>,
+    pub is_online: Option<bool>,
+    // parameter
+    pub value: Option<Value>,
+    pub minimum: Option<Value>,
+    pub maximum: Option<Value>,
+    pub access: Option<i64>,
+    pub format: Option<String>,
+    pub enumeration: Option<String>,
+    pub step: Option<Value>,
+    pub ptype: Option<i64>,
+    pub enum_map: Vec<(String, i64)>,
+    // matrix
+    pub matrix_type: Option<i64>,
+    pub addressing_mode: Option<i64>,
+    pub target_count: Option<i64>,
+    pub source_count: Option<i64>,
+    pub max_total: Option<i64>,
+    pub max_per_target: Option<i64>,
+    pub labels: Vec<(Vec<u32>, String)>,
+    pub targets: Option<Vec<u32>>,
+    pub sources: Option<Vec<u32>>,
+    pub connections: Vec<Connection>,
+    // function
+    pub args: Option<Vec<(i64, String)>>,
+    pub result: Option<Vec<(i64, String)>>,
+    /// sent along under it (nested, by number)
+    pub children: Vec<Element>,
+}
+
+impl Element {
+    pub fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element {
+        Element {
+            kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, value: None, minimum: None, maximum: None,
+            access: None, format: None, enumeration: None, step: None, ptype: None, enum_map: Vec::new(), matrix_type: None,
+            addressing_mode: None, target_count: None, source_count: None, max_total: None, max_per_target: None, labels: Vec::new(),
+            targets: None, sources: None, connections: Vec::new(), args: None, result: None, children: Vec::new(),
+        }
+    }
+    pub fn bare(kind: Kind, path: Vec<u32>) -> Element {
+        let mut e = Element::new(kind, path, "");
+        e.identifier = None;
+        e
+    }
+    pub fn number(&self) -> u32 {
+        self.path.last().copied().unwrap_or(0)
+    }
+    pub fn described(mut self, d: impl Into<String>) -> Element {
+        self.description = Some(d.into());
+        self
+    }
+
+    fn contents(&self) -> Option<Tlv> {
+        let mut f: Vec<Tlv> = Vec::new();
+        let s = |n: u32, v: &Option<String>| v.as_ref().map(|s| Tlv::ctx(n, Tlv::utf8(s)));
+        let i = |n: u32, v: Option<i64>| v.map(|x| Tlv::ctx(n, Tlv::int(x)));
+        let v = |n: u32, v: &Option<Value>| v.as_ref().map(|x| Tlv::ctx(n, x.tlv()));
+        f.extend(s(0, &self.identifier));
+        f.extend(s(1, &self.description));
+        match self.kind {
+            Kind::Node => f.extend(self.is_online.map(|b| Tlv::ctx(3, Tlv::boolean(b)))),
+            Kind::Parameter => {
+                f.extend(v(2, &self.value));
+                f.extend(v(3, &self.minimum));
+                f.extend(v(4, &self.maximum));
+                f.extend(i(5, self.access));
+                f.extend(s(6, &self.format));
+                f.extend(s(7, &self.enumeration));
+                f.extend(self.is_online.map(|b| Tlv::ctx(9, Tlv::boolean(b))));
+                f.extend(v(11, &self.step));
+                f.extend(i(13, self.ptype));
+                if !self.enum_map.is_empty() {
+                    let pairs = self.enum_map.iter().map(|(k, n)| Tlv::ctx(0, Tlv::app(STRING_INTEGER_PAIR, vec![Tlv::ctx(0, Tlv::utf8(k)), Tlv::ctx(1, Tlv::int(*n))]))).collect();
+                    f.push(Tlv::ctx(15, Tlv::app(STRING_INTEGER_COLLECTION, pairs)));
+                }
+            }
+            Kind::Matrix => {
+                f.extend(i(2, self.matrix_type));
+                f.extend(i(3, self.addressing_mode));
+                f.extend(i(4, self.target_count));
+                f.extend(i(5, self.source_count));
+                f.extend(i(6, self.max_total));
+                f.extend(i(7, self.max_per_target));
+                if !self.labels.is_empty() {
+                    let l = self.labels.iter().map(|(p, d)| Tlv::ctx(0, Tlv::app(LABEL, vec![Tlv::ctx(0, Tlv::roid(p)), Tlv::ctx(1, Tlv::utf8(d))]))).collect();
+                    f.push(Tlv::ctx(10, Tlv::seq(l)));
+                }
+            }
+            Kind::Function => {
+                let tuple = |t: &Vec<(i64, String)>| Tlv::seq(t.iter().map(|(ty, n)| Tlv::ctx(0, Tlv::app(TUPLE_ITEM, vec![Tlv::ctx(0, Tlv::int(*ty)), Tlv::ctx(1, Tlv::utf8(n))]))).collect());
+                f.extend(self.args.as_ref().map(|a| Tlv::ctx(2, tuple(a))));
+                f.extend(self.result.as_ref().map(|a| Tlv::ctx(3, tuple(a))));
+            }
+        }
+        (!f.is_empty()).then(|| Tlv::set(f))
+    }
+
+    /// As a Glow element: qualified (its whole path) or nested (its number).
+    pub fn tlv(&self, qualified: bool) -> Tlv {
+        let tag = match (self.kind, qualified) {
+            (Kind::Node, false) => NODE,
+            (Kind::Node, true) => QUALIFIED_NODE,
+            (Kind::Parameter, false) => PARAMETER,
+            (Kind::Parameter, true) => QUALIFIED_PARAMETER,
+            (Kind::Matrix, false) => MATRIX,
+            (Kind::Matrix, true) => QUALIFIED_MATRIX,
+            (Kind::Function, false) => FUNCTION,
+            (Kind::Function, true) => QUALIFIED_FUNCTION,
+        };
+        let mut f = vec![if qualified { Tlv::ctx(0, Tlv::roid(&self.path)) } else { Tlv::ctx(0, Tlv::int(self.number() as i64)) }];
+        f.extend(self.contents().map(|c| Tlv::ctx(1, c)));
+        if !self.children.is_empty() {
+            f.push(Tlv::ctx(2, collection(self.children.iter().map(|c| c.tlv(false)).collect())));
+        }
+        if self.kind == Kind::Matrix {
+            let numbered = |tag: u32, v: &Vec<u32>| Tlv::seq(v.iter().map(|n| Tlv::ctx(0, Tlv::app(tag, vec![Tlv::ctx(0, Tlv::int(*n as i64))]))).collect());
+            f.extend(self.targets.as_ref().map(|t| Tlv::ctx(3, numbered(TARGET, t))));
+            f.extend(self.sources.as_ref().map(|s| Tlv::ctx(4, numbered(SOURCE, s))));
+            if !self.connections.is_empty() {
+                let c = self.connections.iter().map(|c| Tlv::ctx(0, connection_tlv(c))).collect();
+                f.push(Tlv::ctx(5, Tlv::seq(c)));
+            }
+        }
+        Tlv::app(tag, f)
+    }
+
+    pub fn json(&self) -> J {
+        let mut m = serde_json::Map::new();
+        m.insert("path".into(), json!(self.path));
+        m.insert("kind".into(), json!(self.kind.name()));
+        let mut put = |k: &str, v: J| {
+            if !v.is_null() {
+                m.insert(k.into(), v);
+            }
+        };
+        put("identifier", json!(self.identifier));
+        put("description", json!(self.description));
+        put("isOnline", json!(self.is_online));
+        put("value", self.value.as_ref().map(Value::json).unwrap_or(J::Null));
+        put("minimum", self.minimum.as_ref().map(Value::json).unwrap_or(J::Null));
+        put("maximum", self.maximum.as_ref().map(Value::json).unwrap_or(J::Null));
+        put("step", self.step.as_ref().map(Value::json).unwrap_or(J::Null));
+        put("access", json!(self.access));
+        put("format", json!(self.format));
+        put("type", json!(self.ptype));
+        let names: Vec<(String, i64)> = if !self.enum_map.is_empty() {
+            self.enum_map.clone()
+        } else {
+            self.enumeration.as_ref().map(|e| e.split('\n').enumerate().map(|(i, s)| (s.to_string(), i as i64)).collect()).unwrap_or_default()
+        };
+        if !names.is_empty() {
+            put("enum", json!(names.iter().map(|(k, n)| json!([k, n])).collect::<Vec<_>>()));
+        }
+        put("matrixType", json!(self.matrix_type));
+        put("targetCount", json!(self.target_count));
+        put("sourceCount", json!(self.source_count));
+        if !self.labels.is_empty() {
+            put("labels", json!(self.labels.iter().map(|(p, d)| json!({"basePath": p, "description": d})).collect::<Vec<_>>()));
+        }
+        put("targets", json!(self.targets));
+        put("sources", json!(self.sources));
+        if !self.connections.is_empty() {
+            put("connections", json!(self.connections.iter().map(|c| json!({"target": c.target, "sources": c.sources, "disposition": c.disposition})).collect::<Vec<_>>()));
+        }
+        put("arguments", json!(self.args.as_ref().map(|a| a.iter().map(|(t, n)| json!({"type": t, "name": n})).collect::<Vec<_>>())));
+        put("result", json!(self.result.as_ref().map(|a| a.iter().map(|(t, n)| json!({"type": t, "name": n})).collect::<Vec<_>>())));
+        J::Object(m)
+    }
+}
+
+fn connection_tlv(c: &Connection) -> Tlv {
+    let mut f = vec![Tlv::ctx(0, Tlv::int(c.target as i64)), Tlv::ctx(1, Tlv::roid(&c.sources))];
+    f.extend(c.operation.map(|o| Tlv::ctx(2, Tlv::int(o))));
+    f.extend(c.disposition.map(|d| Tlv::ctx(3, Tlv::int(d))));
+    Tlv::app(CONNECTION, f)
+}
+
+fn collection(items: Vec<Tlv>) -> Tlv {
+    Tlv::app(ELEMENT_COLLECTION, items.into_iter().map(|t| Tlv::ctx(0, t)).collect())
+}
+
+/// A Glow message: Root ▸ RootElementCollection of `items`.
+pub fn root(items: Vec<Tlv>) -> Vec<u8> {
+    Tlv::app(ROOT, vec![Tlv::app(ROOT_ELEMENT_COLLECTION, items.into_iter().map(|t| Tlv::ctx(0, t)).collect())]).encode()
+}
+
+/// A Glow message of elements, qualified.
+pub fn elements(els: &[Element]) -> Vec<u8> {
+    root(els.iter().map(|e| e.tlv(true)).collect())
+}
+
+pub fn command_tlv(cmd: i64, invocation: Option<(i32, &[Value])>) -> Tlv {
+    let mut f = vec![Tlv::ctx(0, Tlv::int(cmd))];
+    if cmd == GET_DIRECTORY {
+        // every field (dirFieldMask all = -1)
+        f.push(Tlv::ctx(1, Tlv::int(-1)));
+    }
+    if let Some((id, args)) = invocation {
+        let tuple = Tlv::seq(args.iter().map(|v| Tlv::ctx(0, v.tlv())).collect());
+        f.push(Tlv::ctx(2, Tlv::app(INVOCATION, vec![Tlv::ctx(0, Tlv::int(id as i64)), Tlv::ctx(1, tuple)])));
+    }
+    Tlv::app(COMMAND, f)
+}
+
+/// A command on the element at `path` (the root when empty), of `kind`.
+pub fn command(path: &[u32], kind: Kind, cmd: i64, invocation: Option<(i32, &[Value])>) -> Vec<u8> {
+    let c = command_tlv(cmd, invocation);
+    if path.is_empty() {
+        return root(vec![c]);
+    }
+    let mut e = Element::bare(kind, path.to_vec());
+    e.kind = kind;
+    let mut t = e.tlv(true);
+    if let ber::Val::Cons(k) = &mut t.value {
+        k.push(Tlv::ctx(2, collection(vec![c])));
+    }
+    root(vec![t])
+}
+
+/// A matrix connection change: `target` gets `sources` by `operation`.
+pub fn connect(path: &[u32], target: u32, sources: &[u32], operation: i64) -> Vec<u8> {
+    let mut m = Element::bare(Kind::Matrix, path.to_vec());
+    m.connections = vec![Connection { target, sources: sources.to_vec(), operation: Some(operation), disposition: None }];
+    elements(&[m])
+}
+
+/// A function's answer.
+pub fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8> {
+    let tuple = Tlv::seq(result.iter().map(|v| Tlv::ctx(0, v.tlv())).collect());
+    Tlv::app(ROOT, vec![Tlv::app(INVOCATION_RESULT, vec![Tlv::ctx(0, Tlv::int(id as i64)), Tlv::ctx(1, Tlv::boolean(success)), Tlv::ctx(2, tuple)])]).encode()
+}
+
+// ---- reading ----
+
+/// What a Glow message held.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    Element(Element),
+    /// a command on the element at `path` (of `kind`; the root when the path is empty)
+    Command { path: Vec<u32>, kind: Option<Kind>, cmd: i64, invocation: Option<(i32, Vec<Value>)> },
+    InvocationResult { id: i32, success: bool, result: Vec<Value> },
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Vec<Item>, String> {
+    let (t, _) = ber::read(bytes).map_err(|e| e.to_string())?;
+    if (t.class, t.tag) != (APPLICATION, ROOT) {
+        return Err(format!("not a Glow root (tag {} class {})", t.tag, t.class));
+    }
+    let mut out = Vec::new();
+    for inner in t.kids() {
+        match (inner.class, inner.tag) {
+            (APPLICATION, ROOT_ELEMENT_COLLECTION) => {
+                for w in inner.kids() {
+                    for e in w.kids() {
+                        walk(e, &[], None, &mut out)?;
+                    }
+                }
+            }
+            (APPLICATION, INVOCATION_RESULT) => out.push(result_of(inner)),
+            (APPLICATION, 6) => {} // streams: not used here
+            _ => return Err(format!("unknown root content (tag {})", inner.tag)),
+        }
+    }
+    Ok(out)
+}
+
+fn result_of(t: &Tlv) -> Item {
+    Item::InvocationResult {
+        id: t.field(0).and_then(Tlv::as_int).unwrap_or(0) as i32,
+        success: t.field(1).and_then(Tlv::as_bool).unwrap_or(true),
+        result: t.field(2).map(|s| s.kids().iter().filter_map(|w| w.kids().first().and_then(Value::of)).collect()).unwrap_or_default(),
+    }
+}
+
+fn walk(t: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Vec<Item>) -> Result<(), String> {
+    if t.class != APPLICATION {
+        return Err(format!("element of class {}", t.class));
+    }
+    let (kind, qualified) = match t.tag {
+        NODE => (Kind::Node, false),
+        QUALIFIED_NODE => (Kind::Node, true),
+        PARAMETER => (Kind::Parameter, false),
+        QUALIFIED_PARAMETER => (Kind::Parameter, true),
+        MATRIX => (Kind::Matrix, false),
+        QUALIFIED_MATRIX => (Kind::Matrix, true),
+        FUNCTION => (Kind::Function, false),
+        QUALIFIED_FUNCTION => (Kind::Function, true),
+        COMMAND => {
+            let cmd = t.field(0).and_then(Tlv::as_int).ok_or("command without a number")?;
+            let invocation = t.field(2).map(|inv| {
+                let id = inv.field(0).and_then(Tlv::as_int).unwrap_or(0) as i32;
+                let args = inv.field(1).map(|s| s.kids().iter().filter_map(|w| w.kids().first().and_then(Value::of)).collect()).unwrap_or_default();
+                (id, args)
+            });
+            out.push(Item::Command { path: parent.to_vec(), kind: parent_kind, cmd, invocation });
+            return Ok(());
+        }
+        TARGET | SOURCE => return Ok(()),
+        x => return Err(format!("unknown element (application tag {x})")),
+    };
+    let path = if qualified {
+        t.field(0).and_then(Tlv::as_roid).ok_or("qualified element without a path")?
+    } else {
+        let n = t.field(0).and_then(Tlv::as_int).ok_or("element without a number")?;
+        let mut p = parent.to_vec();
+        p.push(u32::try_from(n).map_err(|_| format!("element number {n}"))?);
+        p
+    };
+    let mut e = Element::bare(kind, path.clone());
+    if let Some(c) = t.field(1) {
+        let s = |n| c.field(n).and_then(Tlv::as_str);
+        let i = |n| c.field(n).and_then(Tlv::as_int);
+        let v = |n| c.field(n).and_then(Value::of);
+        e.identifier = s(0);
+        e.description = s(1);
+        match kind {
+            Kind::Node => e.is_online = c.field(3).and_then(Tlv::as_bool),
+            Kind::Parameter => {
+                e.value = v(2);
+                e.minimum = v(3);
+                e.maximum = v(4);
+                e.access = i(5);
+                e.format = s(6);
+                e.enumeration = s(7);
+                e.is_online = c.field(9).and_then(Tlv::as_bool);
+                e.step = v(11);
+                e.ptype = i(13);
+                if let Some(m) = c.field(15) {
+                    e.enum_map = m.kids().iter().filter_map(|w| w.kids().first()).filter_map(|p| Some((p.field(0)?.as_str()?, p.field(1)?.as_int()?))).collect();
+                }
+            }
+            Kind::Matrix => {
+                e.matrix_type = i(2);
+                e.addressing_mode = i(3);
+                e.target_count = i(4);
+                e.source_count = i(5);
+                e.max_total = i(6);
+                e.max_per_target = i(7);
+                if let Some(l) = c.field(10) {
+                    e.labels = l.kids().iter().filter_map(|w| w.kids().first()).filter_map(|x| Some((x.field(0)?.as_roid()?, x.field(1)?.as_str()?))).collect();
+                }
+            }
+            Kind::Function => {
+                let tuple = |t: &Tlv| t.kids().iter().filter_map(|w| w.kids().first()).map(|x| (x.field(0).and_then(Tlv::as_int).unwrap_or(0), x.field(1).and_then(Tlv::as_str).unwrap_or_default())).collect();
+                e.args = c.field(2).map(tuple);
+                e.result = c.field(3).map(tuple);
+            }
+        }
+    }
+    if kind == Kind::Matrix {
+        let numbers = |t: &Tlv| t.kids().iter().filter_map(|w| w.kids().first()).filter_map(|x| x.field(0)?.as_int()).map(|n| n as u32).collect();
+        e.targets = t.field(3).map(numbers);
+        e.sources = t.field(4).map(numbers);
+        if let Some(cs) = t.field(5) {
+            e.connections = cs
+                .kids()
+                .iter()
+                .filter_map(|w| w.kids().first())
+                .filter_map(|c| {
+                    Some(Connection {
+                        target: c.field(0)?.as_int()? as u32,
+                        sources: c.field(1).and_then(Tlv::as_roid).unwrap_or_default(),
+                        operation: c.field(2).and_then(Tlv::as_int),
+                        disposition: c.field(3).and_then(Tlv::as_int),
+                    })
+                })
+                .collect();
+        }
+    }
+    out.push(Item::Element(e));
+    if let Some(ch) = t.field(2) {
+        for w in ch.kids() {
+            for k in w.kids() {
+                walk(k, &path, Some(kind), out)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn elements_round_trip_nested_and_qualified() {
+        let mut n = Element::new(Kind::Node, vec![1], "WBS Ember tree").described("the Tap");
+        n.is_online = Some(true);
+        let mut p = Element::new(Kind::Parameter, vec![1, 2], "level");
+        p.value = Some(Value::Real(-3.5));
+        p.minimum = Some(Value::Real(-20.0));
+        p.access = Some(A_READ_WRITE);
+        p.ptype = Some(T_REAL);
+        p.format = Some("%.1f dB".into());
+        let mut en = Element::new(Kind::Parameter, vec![1, 3], "mode");
+        en.value = Some(Value::Int(1));
+        en.ptype = Some(T_ENUM);
+        en.enum_map = vec![("A".into(), 0), ("B".into(), 1)];
+        let mut f = Element::new(Kind::Function, vec![1, 4], "Post");
+        f.args = Some(vec![(T_STRING, "body".into())]);
+        f.result = Some(vec![(T_STRING, "answer".into())]);
+        let mut m = Element::new(Kind::Matrix, vec![1, 5], "router");
+        m.matrix_type = Some(N_TO_N);
+        m.target_count = Some(2);
+        m.source_count = Some(3);
+        m.targets = Some(vec![1, 2]);
+        m.sources = Some(vec![1, 2, 3]);
+        m.labels = vec![(vec![1, 6], "Primary".into())];
+        m.connections = vec![Connection { target: 1, sources: vec![2, 3], operation: None, disposition: Some(0) }];
+        n.children = vec![p.clone(), en.clone(), f.clone(), m.clone()];
+        let bytes = root(vec![n.tlv(false)]);
+        let items = decode(&bytes).unwrap();
+        let els: Vec<Element> = items.into_iter().filter_map(|i| if let Item::Element(e) = i { Some(e) } else { None }).collect();
+        assert_eq!(els.len(), 5);
+        let mut bare_n = n.clone();
+        bare_n.children.clear();
+        assert_eq!(els[0], bare_n);
+        assert_eq!(els[1], p);
+        assert_eq!(els[2], en);
+        assert_eq!(els[3], f);
+        assert_eq!(els[4], m);
+        // qualified
+        let items = decode(&elements(&[p.clone()])).unwrap();
+        assert_eq!(items, vec![Item::Element(p)]);
+    }
+
+    #[test]
+    fn commands_and_results() {
+        assert_eq!(decode(&command(&[], Kind::Node, GET_DIRECTORY, None)).unwrap(), vec![Item::Command { path: vec![], kind: None, cmd: GET_DIRECTORY, invocation: None }]);
+        let c = decode(&command(&[1, 2, 7], Kind::Node, GET_DIRECTORY, None)).unwrap();
+        assert!(matches!(&c[1], Item::Command { path, kind: Some(Kind::Node), cmd: GET_DIRECTORY, .. } if path == &vec![1, 2, 7]));
+        let c = decode(&command(&[1, 4], Kind::Function, INVOKE, Some((9, &[Value::Str("{}".into())])))).unwrap();
+        assert!(matches!(&c[1], Item::Command { cmd: INVOKE, invocation: Some((9, a)), .. } if a == &vec![Value::Str("{}".into())]));
+        let r = decode(&invocation_result(9, false, &[Value::Str("no".into())])).unwrap();
+        assert_eq!(r, vec![Item::InvocationResult { id: 9, success: false, result: vec![Value::Str("no".into())] }]);
+        let c = decode(&connect(&[2, 1], 3, &[4], OP_CONNECT)).unwrap();
+        assert!(matches!(&c[0], Item::Element(e) if e.connections[0].sources == vec![4] && e.connections[0].operation == Some(OP_CONNECT)));
+    }
+}
