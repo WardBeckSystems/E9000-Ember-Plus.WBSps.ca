@@ -1,23 +1,39 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! BER (ITU-T X.690), the part Ember+ uses: tags of every class (high tag numbers too), definite and indefinite
-//! lengths on reading (definite on writing), INTEGER, REAL (binary and decimal forms), BOOLEAN, UTF8String,
+//! BER (ITU-T X.690), the part that Ember+ uses: tags of each class (high tag numbers too), definite and indefinite
+//! lengths when it reads (definite when it writes), INTEGER, REAL (binary and decimal forms), BOOLEAN, UTF8String,
 //! OCTET STRING, NULL, RELATIVE-OID, and constructed values.
+//!
+//! Why a separate file: the basic encoding is one job, below Glow (glow.rs). glow.rs uses it.
 
+// The tag classes. Why: Glow uses UNIVERSAL values, APPLICATION types and CONTEXT fields.
+/// The tag class universal.
 pub const UNIVERSAL: u8 = 0;
+/// The tag class application.
 pub const APPLICATION: u8 = 1;
+/// The tag class context.
 pub const CONTEXT: u8 = 2;
 
+// The UNIVERSAL tag numbers that Ember+ uses.
+/// The UNIVERSAL tag number of boolean.
 pub const BOOLEAN: u32 = 1;
+/// The UNIVERSAL tag number of integer.
 pub const INTEGER: u32 = 2;
+/// The UNIVERSAL tag number of octet string.
 pub const OCTET_STRING: u32 = 4;
+/// The UNIVERSAL tag number of null.
 pub const NULL: u32 = 5;
+/// The UNIVERSAL tag number of real.
 pub const REAL: u32 = 9;
+/// The UNIVERSAL tag number of UTF8String.
 pub const UTF8: u32 = 12;
+/// The UNIVERSAL tag number of relative oid.
 pub const RELATIVE_OID: u32 = 13;
+/// The UNIVERSAL tag number of sequence.
 pub const SEQUENCE: u32 = 16;
+/// The UNIVERSAL tag number of set.
 pub const SET: u32 = 17;
 
-/// One TLV: its tag (class, number), and either bytes or children.
+/// One TLV: its tag (class, number), and bytes or children. Why: Glow builds and reads each message as a TLV tree.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tlv {
     pub class: u8,
@@ -25,6 +41,7 @@ pub struct Tlv {
     pub value: Val,
 }
 
+/// The value of a TLV: primitive bytes or constructed children. Why: BER has these two forms.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Val {
     Prim(Vec<u8>),
@@ -32,82 +49,101 @@ pub enum Val {
 }
 
 impl Tlv {
+    /// Gives a primitive TLV. Why: the base of each value constructor.
     pub fn prim(class: u8, tag: u32, bytes: Vec<u8>) -> Tlv {
         Tlv { class, tag, value: Val::Prim(bytes) }
     }
+    /// Gives a constructed TLV. Why: the base of each container constructor.
     pub fn cons(class: u8, tag: u32, kids: Vec<Tlv>) -> Tlv {
         Tlv { class, tag, value: Val::Cons(kids) }
     }
-    /// [n] EXPLICIT around one value.
+    /// Gives [n] EXPLICIT around one value. Why: each Glow field is a CONTEXT tag around its value.
     pub fn ctx(n: u32, inner: Tlv) -> Tlv {
         Tlv::cons(CONTEXT, n, vec![inner])
     }
+    /// Gives an APPLICATION container. Why: each Glow type is an APPLICATION tag.
     pub fn app(n: u32, kids: Vec<Tlv>) -> Tlv {
         Tlv::cons(APPLICATION, n, kids)
     }
+    /// Gives a SEQUENCE. Why: Glow lists are sequences.
     pub fn seq(kids: Vec<Tlv>) -> Tlv {
         Tlv::cons(UNIVERSAL, SEQUENCE, kids)
     }
+    /// Gives a SET. Why: the contents of a Glow element are a set.
     pub fn set(kids: Vec<Tlv>) -> Tlv {
         Tlv::cons(UNIVERSAL, SET, kids)
     }
+    /// Gives an INTEGER. Why: numbers, types and commands.
     pub fn int(v: i64) -> Tlv {
         Tlv::prim(UNIVERSAL, INTEGER, int_bytes(v))
     }
+    /// Gives a REAL. Why: real parameters.
     pub fn real(v: f64) -> Tlv {
         Tlv::prim(UNIVERSAL, REAL, real_bytes(v))
     }
+    /// Gives a BOOLEAN. Why: boolean parameters and isOnline.
     pub fn boolean(v: bool) -> Tlv {
         Tlv::prim(UNIVERSAL, BOOLEAN, vec![if v { 0xff } else { 0 }])
     }
+    /// Gives a UTF8String. Why: identifiers, descriptions and text values.
     pub fn utf8(s: &str) -> Tlv {
         Tlv::prim(UNIVERSAL, UTF8, s.as_bytes().to_vec())
     }
+    /// Gives an OCTET STRING. Why: octet parameters.
     pub fn octets(b: &[u8]) -> Tlv {
         Tlv::prim(UNIVERSAL, OCTET_STRING, b.to_vec())
     }
+    /// Gives a NULL. Why: a parameter with no value.
     pub fn null() -> Tlv {
         Tlv::prim(UNIVERSAL, NULL, Vec::new())
     }
+    /// Gives a RELATIVE-OID of a path. Why: qualified elements and connections give paths so.
     pub fn roid(path: &[u32]) -> Tlv {
         Tlv::prim(UNIVERSAL, RELATIVE_OID, roid_bytes(path))
     }
 
+    /// Gives the children (empty for a primitive). Why: the reader goes down the tree.
     pub fn kids(&self) -> &[Tlv] {
         match &self.value {
             Val::Cons(k) => k,
             Val::Prim(_) => &[],
         }
     }
+    /// Gives the bytes (empty for a constructed TLV). Why: the reader reads values.
     pub fn bytes(&self) -> &[u8] {
         match &self.value {
             Val::Prim(b) => b,
             Val::Cons(_) => &[],
         }
     }
-    /// The child [n] of a constructed value (context class), unwrapped: the value it holds.
+    /// Gives the value in the child [n] (context class) of a constructed TLV. Why: Glow reads each field by number.
     pub fn field(&self, n: u32) -> Option<&Tlv> {
         self.kids().iter().find(|k| k.class == CONTEXT && k.tag == n).and_then(|k| k.kids().first())
     }
+    /// Gives the value of an INTEGER (None for other types). Why: the reader checks the type of each field.
     pub fn as_int(&self) -> Option<i64> {
         (self.class == UNIVERSAL && self.tag == INTEGER).then(|| int_of(self.bytes()))?
     }
+    /// Gives the text of a UTF8String (None for other types). Why: the reader checks the type of each field.
     pub fn as_str(&self) -> Option<String> {
         (self.class == UNIVERSAL && self.tag == UTF8).then(|| String::from_utf8_lossy(self.bytes()).into_owned())
     }
+    /// Gives the value of a BOOLEAN (None for other types). Why: the reader checks the type of each field.
     pub fn as_bool(&self) -> Option<bool> {
         (self.class == UNIVERSAL && self.tag == BOOLEAN).then(|| self.bytes().first().is_some_and(|b| *b != 0))
     }
+    /// Gives the path of a RELATIVE-OID (None for other types or a cut value). Why: paths and connections.
     pub fn as_roid(&self) -> Option<Vec<u32>> {
         (self.class == UNIVERSAL && self.tag == RELATIVE_OID).then(|| roid_of(self.bytes()))?
     }
 
-    /// The bytes on the wire (definite lengths).
+    /// Gives the bytes on the wire (definite lengths). Why: S101 frames these bytes.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         self.write(&mut out);
         out
     }
+    /// Writes the TLV and its children. Why: `encode` needs the body length before it writes the tag.
     fn write(&self, out: &mut Vec<u8>) {
         let body = match &self.value {
             Val::Prim(b) => b.clone(),
@@ -125,6 +161,7 @@ impl Tlv {
     }
 }
 
+/// Writes the identifier octets (a high tag number in base 128). Why: Ember+ uses tag numbers above 30.
 fn write_tag(out: &mut Vec<u8>, class: u8, cons: bool, tag: u32) {
     let first = (class << 6) | if cons { 0x20 } else { 0 };
     if tag < 31 {
@@ -135,6 +172,7 @@ fn write_tag(out: &mut Vec<u8>, class: u8, cons: bool, tag: u32) {
     }
 }
 
+/// Writes a definite length (short form below 128). Why: each TLV needs its length.
 fn write_len(out: &mut Vec<u8>, n: usize) {
     if n < 0x80 {
         out.push(n as u8);
@@ -145,6 +183,7 @@ fn write_len(out: &mut Vec<u8>, n: usize) {
     }
 }
 
+/// Gives `v` in base 128, the high bit set on each octet but the last. Why: high tags and RELATIVE-OIDs.
 fn base128(mut v: u32) -> Vec<u8> {
     let mut b = vec![(v & 0x7f) as u8];
     v >>= 7;
@@ -156,7 +195,7 @@ fn base128(mut v: u32) -> Vec<u8> {
     b
 }
 
-/// INTEGER content: two's complement, as few bytes as it takes.
+/// Gives the INTEGER content: two's complement, in the fewest bytes. Why: BER requires the shortest form.
 pub fn int_bytes(v: i64) -> Vec<u8> {
     let b = v.to_be_bytes();
     let mut i = 0;
@@ -166,6 +205,7 @@ pub fn int_bytes(v: i64) -> Vec<u8> {
     b[i..].to_vec()
 }
 
+/// Reads INTEGER content (1 … 8 bytes). Why: each number in a message.
 pub fn int_of(b: &[u8]) -> Option<i64> {
     if b.is_empty() || b.len() > 8 {
         return None;
@@ -177,7 +217,9 @@ pub fn int_of(b: &[u8]) -> Option<i64> {
     Some(v)
 }
 
-/// REAL content (X.690 8.5): base 2, the mantissa odd, the exponent and the mantissa as few bytes as they take.
+/// Gives the REAL content (X.690 8.5): base 2, an odd mantissa, the exponent and the mantissa in the fewest bytes.
+///
+/// Why: real parameters go out with no loss of precision.
 pub fn real_bytes(v: f64) -> Vec<u8> {
     if v == 0.0 {
         return if v.is_sign_negative() { vec![0x43] } else { Vec::new() };
@@ -192,7 +234,7 @@ pub fn real_bytes(v: f64) -> Vec<u8> {
     let neg = bits >> 63 == 1;
     let e = ((bits >> 52) & 0x7ff) as i64;
     let f = bits & ((1 << 52) - 1);
-    // v = m · 2^x, m an integer
+    // v = m · 2^x, where m is an integer.
     let (mut m, mut x) = if e == 0 { (f, -1074) } else { (f | (1 << 52), e - 1075) };
     while m & 1 == 0 {
         m >>= 1;
@@ -206,6 +248,7 @@ pub fn real_bytes(v: f64) -> Vec<u8> {
     out
 }
 
+/// Reads REAL content: binary (base 2, 8, 16), the special values, or decimal. Why: providers use each form.
 pub fn real_of(b: &[u8]) -> Option<f64> {
     let Some(&first) = b.first() else { return Some(0.0) };
     if first & 0x80 != 0 {
@@ -237,15 +280,17 @@ pub fn real_of(b: &[u8]) -> Option<f64> {
             _ => None,
         }
     } else {
-        // decimal (ISO 6093 NR1 / NR2 / NR3)
+        // Decimal (ISO 6093 NR1 / NR2 / NR3).
         String::from_utf8_lossy(&b[1..]).trim().replace(',', ".").parse().ok()
     }
 }
 
+/// Gives the RELATIVE-OID content of a path. Why: `Tlv::roid` uses it.
 pub fn roid_bytes(path: &[u32]) -> Vec<u8> {
     path.iter().flat_map(|n| base128(*n)).collect()
 }
 
+/// Reads RELATIVE-OID content (None when an arc is too large or cut). Why: `Tlv::as_roid` uses it.
 pub fn roid_of(b: &[u8]) -> Option<Vec<u32>> {
     let mut out = Vec::new();
     let mut v: u64 = 0;
@@ -262,6 +307,7 @@ pub fn roid_of(b: &[u8]) -> Option<Vec<u32>> {
     (b.last().is_none_or(|x| x & 0x80 == 0)).then_some(out)
 }
 
+/// The reason why a read failed. Why: the tester and the viewer show the reason.
 #[derive(Debug, PartialEq)]
 pub enum BerError {
     Truncated,
@@ -270,6 +316,7 @@ pub enum BerError {
     TooDeep,
 }
 
+/// The reason as text ("BER: truncated" …). Why: the errors go into the events and the API.
 impl std::fmt::Display for BerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
@@ -281,11 +328,14 @@ impl std::fmt::Display for BerError {
     }
 }
 
-/// Read one TLV off the front of `b`: it and the bytes after it.
+/// Reads one TLV from the start of `b`. Gives the TLV and the bytes after it.
+///
+/// Why: glow.rs reads each message with it.
 pub fn read(b: &[u8]) -> Result<(Tlv, &[u8]), BerError> {
     read_at(b, 0)
 }
 
+/// Reads one TLV at nesting `depth` (max. 64). Why: a deep or bad message must not overflow the stack.
 fn read_at(b: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
     if depth > 64 {
         return Err(BerError::TooDeep);
@@ -368,6 +418,7 @@ fn read_at(b: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
 mod tests {
     use super::*;
 
+    /// Checks the INTEGER round trip and the shortest form.
     #[test]
     fn integers_round_trip_in_few_bytes() {
         for v in [0i64, 1, -1, 127, 128, -128, -129, 255, 256, 32767, -32768, i64::MAX, i64::MIN, 30, 32] {
@@ -378,6 +429,7 @@ mod tests {
         assert_eq!(int_bytes(-128), [0x80]);
     }
 
+    /// Checks the REAL round trip, the special values and the decimal form.
     #[test]
     fn reals_round_trip() {
         for v in [0.0, 1.0, -1.0, 0.5, 3.25, -20.0, 1e300, -1e-300, 123.456, f64::MIN_POSITIVE, 5e-324] {
@@ -387,10 +439,11 @@ mod tests {
         assert_eq!(real_of(&real_bytes(f64::INFINITY)), Some(f64::INFINITY));
         // 1.0 = 1 · 2^0
         assert_eq!(real_bytes(1.0), [0x80, 0x00, 0x01]);
-        // a decimal NR3 form read too
+        // A decimal NR3 form is read too.
         assert_eq!(real_of(b"\x03-2.5E0"), Some(-2.5));
     }
 
+    /// Checks the RELATIVE-OID round trip and a cut value.
     #[test]
     fn relative_oids() {
         assert_eq!(roid_bytes(&[1, 2, 300]), [1, 2, 0x82, 0x2c]);
@@ -398,6 +451,7 @@ mod tests {
         assert_eq!(roid_of(&[0x82]), None);
     }
 
+    /// Checks the TLV round trip, the indefinite form, a cut message and a high tag number.
     #[test]
     fn tlvs_round_trip_and_indefinite_lengths_read() {
         let t = Tlv::app(3, vec![Tlv::ctx(0, Tlv::int(5)), Tlv::ctx(1, Tlv::set(vec![Tlv::ctx(0, Tlv::utf8(&"x".repeat(300)))]))]);
@@ -413,7 +467,7 @@ mod tests {
         assert_eq!((t.class, t.tag), (APPLICATION, 3));
         assert_eq!(t.field(0).and_then(Tlv::as_int), Some(5));
         assert_eq!(read(&[0x63, 0x05, 0x02]), Err(BerError::Truncated));
-        // a high tag number
+        // A high tag number.
         let h = Tlv::prim(APPLICATION, 40, vec![1]).encode();
         assert_eq!(&h[..2], &[0x5f, 40]);
         assert_eq!(read(&h).unwrap().0.tag, 40);

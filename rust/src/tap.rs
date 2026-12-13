@@ -1,6 +1,10 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The Tap as the WBS Ember tree's source: its plugins (each its endpoint catalogue and its parameters, as IS-12
-//! builds its devices), its routes through the plugin API.
+//! The Tap as the source of the WBS Ember tree: its plugins (each with its endpoint catalogue and its parameters, as
+//! IS-12 builds its devices), and its routes through the plugin API.
+//!
+//! Why a separate file: the connection to the live Tap is one job, apart from the tree (tree.rs). The tests use a fake
+//! source in its place. lib.rs gives `TapSource` to the provider. It is the only file that reads IS-12 (the MIRRORS
+//! exception in host/tests/modular.rs).
 
 use crate::tree::{Module, Source};
 use serde_json::{json, Value as J};
@@ -9,8 +13,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use wbs_plugin::Reply;
 
+/// The live Tap as a tree source. Why: the provider serves the tree of this Tap.
 pub struct TapSource;
 
+/// Gives a plugin reply as JSON (an HTTP error as Err). Why: the tree reads each answer as JSON.
 fn reply_json(r: Result<Reply, String>) -> Result<J, String> {
     match r? {
         Reply::Json(s, b) => {
@@ -27,7 +33,9 @@ fn reply_json(r: Result<Reply, String>) -> Result<J, String> {
     }
 }
 
-/// Every plugin as a module of the tree, its endpoints and parameters (the ids its IS-12 device has).
+/// Gives each plugin as a module of the tree, with its endpoints and parameters (the ids of its IS-12 device).
+///
+/// Why: the tree must have the same oids as the IS-12 control of each module.
 fn modules() -> Vec<Module> {
     let host = wbs_sdp::host_name();
     let params = wbs_plugin::params::all();
@@ -49,14 +57,18 @@ fn modules() -> Vec<Module> {
         .collect()
 }
 
-/// An answer kept this long
+/// The time that an answer is kept. Why: a walk asks for the same value many times.
 const FRESH: Duration = Duration::from_millis(900);
-/// Waited for at most this long; a slower one is read on in the background, kept, and sent when the directory is read
-/// again (provider.rs: watched directories, round)
+/// The max. wait for an answer. A slower answer is read on in a thread, kept, and sent when the directory is read
+/// again (provider.rs: the watched directories, in a ring).
+///
+/// Why: a slow module must not hold a consumer's walk.
 const WAIT: Duration = Duration::from_millis(5);
 
+/// A GET answer (None: no such route). Why: the cache keeps it as the route gave it.
 type Answer = Option<Result<J, String>>;
 
+/// One kept answer: when it came, the answer, and if a read is in progress.
 #[derive(Default)]
 struct Got {
     at: Option<Instant>,
@@ -64,12 +76,15 @@ struct Got {
     reading: bool,
 }
 
+/// Gives the kept answers by path. Why: `quick_get` shares them between the consumers.
 fn answers() -> std::sync::MutexGuard<'static, HashMap<String, Got>> {
     static A: OnceLock<Mutex<HashMap<String, Got>>> = OnceLock::new();
     A.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// GET `path` on the Tap: a fresh answer kept, one read at a time per path, at most WAIT waited for.
+/// Gives GET `path` on the Tap: a fresh kept answer, max. one read at a time for each path, max. WAIT of waiting.
+///
+/// Why: the value of an API block must not hold a consumer.
 fn quick_get(path: &str) -> Answer {
     {
         let mut a = answers();
@@ -104,9 +119,10 @@ fn quick_get(path: &str) -> Answer {
     }
 }
 
+/// The live Tap: the plugins, their routes and their parameters. Why: the tree reads and writes through it.
 impl Source for TapSource {
     fn modules(&self) -> Arc<Vec<Module>> {
-        // the plugins, their endpoints and their parameters stay put: read again every 10 s at most
+        // The plugins, their endpoints and their parameters do not change often: read them again max. each 10 s.
         static C: OnceLock<Mutex<Option<(Instant, Arc<Vec<Module>>)>>> = OnceLock::new();
         let mut c = C.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
         if let Some((_, m)) = c.as_ref().filter(|(t, _)| t.elapsed() < Duration::from_secs(10)) {

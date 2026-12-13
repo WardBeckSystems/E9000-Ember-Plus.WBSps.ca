@@ -1,7 +1,10 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The receiver: an Ember+ viewer. One provider open at a time, kept open while the face asks for it (closed 20 s
-//! after the last ask). It walks only what is opened on the face (GetDirectory on each node expanded), keeps what the
-//! provider says after, and sets, connects and invokes for it.
+//! The receiver: an Ember+ viewer. One provider is open at a time. It stays open while the face asks for it (it
+//! closes 20 s after the last ask). The viewer walks only what is opened on the face (GetDirectory on each node
+//! expanded). It keeps what the provider sends after that, and it sets, connects and invokes for the face.
+//!
+//! Why a separate file: the viewer is one job, apart from the tester (tester.rs) and the provider. lib.rs calls
+//! `want`, `ask`, `status`, `facts` and `parse_path`.
 
 use crate::conn::{addr_of, Conn};
 use crate::glow::{Element, Kind, Value};
@@ -12,17 +15,25 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+/// The time that a provider stays open after the last ask. Why: the face polls; a closed face must close it.
 const KEEP_OPEN: Duration = Duration::from_secs(20);
+/// The period of the keep-alive requests. Why: the provider must not close a quiet viewer.
 const KEEPALIVE: Duration = Duration::from_secs(5);
-/// The most elements a status carries.
+/// The max. number of elements in one status. Why: a big tree must not make a too big reply.
 const SHOW_MAX: usize = 3000;
 
+/// A write that the face asks for: a set, a connection change or an invocation.
+///
+/// Why: the viewer thread owns the connection, so the API sends the writes to it on a channel.
 pub enum Ask {
     Set(Vec<u32>, J),
     Connect(Vec<u32>, u32, Vec<u32>, i64),
     Invoke(Vec<u32>, Vec<J>),
 }
 
+/// The open provider: its address, state, expanded paths, tree, results and counts.
+///
+/// Why: the viewer thread writes it, and the API reads it.
 #[derive(Default)]
 struct Open {
     addr: String,
@@ -36,11 +47,13 @@ struct Open {
     tx: Option<Sender<Ask>>,
 }
 
+/// Locks the state of the open provider. Why: the API and the viewer thread share it.
 fn open() -> MutexGuard<'static, Open> {
     static O: OnceLock<Mutex<Open>> = OnceLock::new();
     O.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Reads a path "1.2.3" or "1/2/3" (empty: the root; None: not numbers). Why: the face sends paths as text.
 pub fn parse_path(s: &str) -> Option<Vec<u32>> {
     let s = s.trim().trim_matches('.');
     if s.is_empty() {
@@ -49,7 +62,9 @@ pub fn parse_path(s: &str) -> Option<Vec<u32>> {
     s.split(['.', '/']).map(|x| x.trim().parse().ok()).collect()
 }
 
-/// The face wants `addr` open, with `expand` opened (its directories walked).
+/// Opens `addr` (a new viewer thread when it is another provider) and walks the `expand` paths.
+///
+/// Why: the face asks for this each poll. The ask keeps the provider open.
 pub fn want(addr: &str, expand: &[Vec<u32>]) {
     let addr = addr_of(addr);
     let mut o = open();
@@ -69,11 +84,15 @@ pub fn want(addr: &str, expand: &[Vec<u32>]) {
     o.expand = expand.iter().cloned().collect();
 }
 
+/// Sends a write to the viewer thread. Why: the face's set, connect and invoke. Errors: no provider open.
 pub fn ask(a: Ask) -> Result<(), String> {
     let o = open();
     o.tx.as_ref().ok_or("no provider open")?.send(a).map_err(|_| "the provider is closed".to_string())
 }
 
+/// Runs the viewer of `addr`: it walks the expanded paths, does the writes, sends keep-alives and copies the tree.
+///
+/// Why: the connection lives in this thread until the face stops asking or the provider closes.
 fn run(addr: String, rx: Receiver<Ask>) {
     let still = |o: &Open| o.addr == addr && o.asked_at.is_some_and(|t| t.elapsed() < KEEP_OPEN);
     let mut c = match Conn::open(&addr, Duration::from_secs(3)) {
@@ -112,7 +131,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
                     Ask::Set(p, v) => {
                         let t = c.tree.get(&p).and_then(|e| e.ptype);
                         let enum_names: Vec<(String, i64)> = c.tree.get(&p).map(|e| e.enum_map.clone()).unwrap_or_default();
-                        // an enum may be given by its name
+                        // The face can give an enum by its name.
                         let v = match (&v, enum_names.is_empty()) {
                             (J::String(s), false) => enum_names.iter().find(|(k, _)| k == s).map(|(_, n)| json!(n)).unwrap_or(v),
                             _ => v,
@@ -134,7 +153,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
                 c.keepalive()?;
             }
             c.pump(Duration::from_millis(100))?;
-            // what came: to the face
+            // Copy what came, for the face.
             let mut o = open();
             if o.addr != addr {
                 return Ok(());
@@ -174,7 +193,9 @@ fn run(addr: String, rx: Receiver<Ask>) {
     }
 }
 
-/// The open provider for GET /api/ember: the elements under the root and under each node expanded.
+/// Gives the open provider for GET /api/ember: the elements under the root and under each expanded node.
+///
+/// Why: the face draws the tree that it has opened. Null when `addr` is not the open provider.
 pub fn status(addr: Option<&str>) -> J {
     let o = open();
     let addr = addr.map(addr_of);
@@ -192,6 +213,7 @@ pub fn status(addr: Option<&str>) -> J {
     json!({"addr": addr, "state": o.state, "error": o.error, "elements": els, "known": o.tree.len(), "results": o.results, "stats": o.stats})
 }
 
+/// Gives (a provider is live, the number of elements known). Why: the devices list shows the viewer.
 pub fn facts() -> (bool, usize) {
     let o = open();
     (o.state == "live" && !o.addr.is_empty(), o.tree.len())

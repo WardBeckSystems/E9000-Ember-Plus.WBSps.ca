@@ -1,63 +1,108 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! Glow, the Ember+ DTD (2.50): nodes, parameters, matrices (targets, sources, connections, labels), functions
 //! (invocations and their results) and commands (GetDirectory, Subscribe, Unsubscribe, Invoke), written as BER and
-//! read back. Reading takes both forms a provider may use: the nested one (numbers under their parents) and the
-//! qualified one (each element by its whole path); every element read comes out with its whole path.
+//! read back. The reader takes both forms that a provider can use: the nested form (numbers under their parents) and
+//! the qualified form (each element by its whole path). Each element read comes out with its whole path.
+//!
+//! Why a separate file: the Glow codec is one job, between BER (ber.rs) and the tree (tree.rs). The provider, the
+//! connection (conn.rs), the tree and the tester use it.
 
 use crate::ber::{self, Tlv, APPLICATION, UNIVERSAL};
 use serde_json::{json, Value as J};
 
-// application tags
+// The APPLICATION tags of the Glow types.
+/// The APPLICATION tag of a root.
 pub const ROOT: u32 = 0;
+/// The APPLICATION tag of a parameter.
 pub const PARAMETER: u32 = 1;
+/// The APPLICATION tag of a command.
 pub const COMMAND: u32 = 2;
+/// The APPLICATION tag of a node.
 pub const NODE: u32 = 3;
+/// The APPLICATION tag of an element collection.
 pub const ELEMENT_COLLECTION: u32 = 4;
+/// The APPLICATION tag of a string integer pair.
 pub const STRING_INTEGER_PAIR: u32 = 7;
+/// The APPLICATION tag of a string integer collection.
 pub const STRING_INTEGER_COLLECTION: u32 = 8;
+/// The APPLICATION tag of a qualified parameter.
 pub const QUALIFIED_PARAMETER: u32 = 9;
+/// The APPLICATION tag of a qualified node.
 pub const QUALIFIED_NODE: u32 = 10;
+/// The APPLICATION tag of a root element collection.
 pub const ROOT_ELEMENT_COLLECTION: u32 = 11;
+/// The APPLICATION tag of a matrix.
 pub const MATRIX: u32 = 13;
+/// The APPLICATION tag of a target.
 pub const TARGET: u32 = 14;
+/// The APPLICATION tag of a source.
 pub const SOURCE: u32 = 15;
+/// The APPLICATION tag of a connection.
 pub const CONNECTION: u32 = 16;
+/// The APPLICATION tag of a qualified matrix.
 pub const QUALIFIED_MATRIX: u32 = 17;
+/// The APPLICATION tag of a label.
 pub const LABEL: u32 = 18;
+/// The APPLICATION tag of a function.
 pub const FUNCTION: u32 = 19;
+/// The APPLICATION tag of a qualified function.
 pub const QUALIFIED_FUNCTION: u32 = 20;
+/// The APPLICATION tag of a tuple item.
 pub const TUPLE_ITEM: u32 = 21;
+/// The APPLICATION tag of an invocation.
 pub const INVOCATION: u32 = 22;
+/// The APPLICATION tag of an invocation result.
 pub const INVOCATION_RESULT: u32 = 23;
 
-// commands
+// The command numbers.
+/// The command subscribe.
 pub const SUBSCRIBE: i64 = 30;
+/// The command unsubscribe.
 pub const UNSUBSCRIBE: i64 = 31;
+/// The command get directory.
 pub const GET_DIRECTORY: i64 = 32;
+/// The command invoke.
 pub const INVOKE: i64 = 33;
 
-// parameter types
+// The parameter types.
+/// The parameter type integer.
 pub const T_INTEGER: i64 = 1;
+/// The parameter type real.
 pub const T_REAL: i64 = 2;
+/// The parameter type string.
 pub const T_STRING: i64 = 3;
+/// The parameter type boolean.
 pub const T_BOOLEAN: i64 = 4;
+/// The parameter type trigger.
 pub const T_TRIGGER: i64 = 5;
+/// The parameter type enum.
 pub const T_ENUM: i64 = 6;
+/// The parameter type octets.
 pub const T_OCTETS: i64 = 7;
 
-// access
+// The access values.
+/// The access read.
 pub const A_READ: i64 = 1;
+/// The access write.
 pub const A_WRITE: i64 = 2;
+/// The access read write.
 pub const A_READ_WRITE: i64 = 3;
 
-// matrices
+// The matrix types and the connection operations.
+/// The matrix type one to n.
 pub const ONE_TO_N: i64 = 0;
+/// The matrix type one to one.
 pub const ONE_TO_ONE: i64 = 1;
+/// The matrix type n to n.
 pub const N_TO_N: i64 = 2;
+/// The connection operation absolute.
 pub const OP_ABSOLUTE: i64 = 0;
+/// The connection operation connect.
 pub const OP_CONNECT: i64 = 1;
+/// The connection operation disconnect.
 pub const OP_DISCONNECT: i64 = 2;
 
+/// The value of a parameter (or an argument). Why: Glow carries these value types.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),
@@ -69,6 +114,7 @@ pub enum Value {
 }
 
 impl Value {
+    /// Gives the value as a BER TLV. Why: each value goes out so.
     pub fn tlv(&self) -> Tlv {
         match self {
             Value::Int(v) => Tlv::int(*v),
@@ -79,6 +125,7 @@ impl Value {
             Value::Null => Tlv::null(),
         }
     }
+    /// Reads a value from a UNIVERSAL TLV (None for other types). Why: each value read from a message.
     pub fn of(t: &Tlv) -> Option<Value> {
         if t.class != UNIVERSAL {
             return None;
@@ -93,6 +140,7 @@ impl Value {
             _ => return None,
         })
     }
+    /// Gives the value as JSON (octets as hex, a non-finite real as text). Why: the API sends values as JSON.
     pub fn json(&self) -> J {
         match self {
             Value::Int(v) => json!(v),
@@ -104,7 +152,7 @@ impl Value {
             Value::Null => J::Null,
         }
     }
-    /// A JSON value as the parameter's type wants it.
+    /// Gives a JSON value in the parameter's type (None when it does not fit). Why: the face sends JSON values.
     pub fn from_json(v: &J, ptype: Option<i64>) -> Option<Value> {
         Some(match (ptype, v) {
             (_, J::Null) => Value::Null,
@@ -123,6 +171,7 @@ impl Value {
             _ => return None,
         })
     }
+    /// Gives the Glow type of the value (0 for Null). Why: a parameter with no type gets its value's type.
     pub fn type_of(&self) -> i64 {
         match self {
             Value::Int(_) => T_INTEGER,
@@ -135,6 +184,7 @@ impl Value {
     }
 }
 
+/// The kind of an element. Why: each kind has its own fields and tags.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Node,
@@ -144,6 +194,7 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Gives the name of the kind ("node" …). Why: the API names the kind of each element.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Node => "node",
@@ -154,6 +205,9 @@ impl Kind {
     }
 }
 
+/// One matrix connection: a target, its sources, the operation and the disposition.
+///
+/// Why: the router matrix sends and takes its crosspoints so.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Connection {
     pub target: u32,
@@ -162,7 +216,9 @@ pub struct Connection {
     pub disposition: Option<i64>,
 }
 
-/// One element: what any kind may carry (the rest left None).
+/// One element: all the fields that a kind can carry (the others stay None).
+///
+/// Why: one type for each kind keeps the tree, the reader and the writer simple.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Element {
     pub kind: Kind,
@@ -170,7 +226,7 @@ pub struct Element {
     pub identifier: Option<String>,
     pub description: Option<String>,
     pub is_online: Option<bool>,
-    // parameter
+    // Parameter fields.
     pub value: Option<Value>,
     pub minimum: Option<Value>,
     pub maximum: Option<Value>,
@@ -180,7 +236,7 @@ pub struct Element {
     pub step: Option<Value>,
     pub ptype: Option<i64>,
     pub enum_map: Vec<(String, i64)>,
-    // matrix
+    // Matrix fields.
     pub matrix_type: Option<i64>,
     pub addressing_mode: Option<i64>,
     pub target_count: Option<i64>,
@@ -191,14 +247,15 @@ pub struct Element {
     pub targets: Option<Vec<u32>>,
     pub sources: Option<Vec<u32>>,
     pub connections: Vec<Connection>,
-    // function
+    // Function fields.
     pub args: Option<Vec<(i64, String)>>,
     pub result: Option<Vec<(i64, String)>>,
-    /// sent along under it (nested, by number)
+    /// The children sent with it (nested, by number).
     pub children: Vec<Element>,
 }
 
 impl Element {
+    /// Gives an element with an identifier and no other fields. Why: the tree builds each element from it.
     pub fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element {
         Element {
             kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, value: None, minimum: None, maximum: None,
@@ -207,19 +264,23 @@ impl Element {
             targets: None, sources: None, connections: Vec::new(), args: None, result: None, children: Vec::new(),
         }
     }
+    /// Gives an element with no identifier. Why: commands and writes name an element by its path only.
     pub fn bare(kind: Kind, path: Vec<u32>) -> Element {
         let mut e = Element::new(kind, path, "");
         e.identifier = None;
         e
     }
+    /// Gives the last number of the path (0 for the root). Why: a nested element goes out with its number.
     pub fn number(&self) -> u32 {
         self.path.last().copied().unwrap_or(0)
     }
+    /// Gives the element with a description. Why: the tree describes most elements.
     pub fn described(mut self, d: impl Into<String>) -> Element {
         self.description = Some(d.into());
         self
     }
 
+    /// Gives the contents SET of the element (None when it has no field). Why: `tlv` puts it in field [1].
     fn contents(&self) -> Option<Tlv> {
         let mut f: Vec<Tlv> = Vec::new();
         let s = |n: u32, v: &Option<String>| v.as_ref().map(|s| Tlv::ctx(n, Tlv::utf8(s)));
@@ -265,7 +326,7 @@ impl Element {
         (!f.is_empty()).then(|| Tlv::set(f))
     }
 
-    /// As a Glow element: qualified (its whole path) or nested (its number).
+    /// Gives the element as Glow: qualified (its whole path) or nested (its number). Why: both forms are sent.
     pub fn tlv(&self, qualified: bool) -> Tlv {
         let tag = match (self.kind, qualified) {
             (Kind::Node, false) => NODE,
@@ -294,6 +355,7 @@ impl Element {
         Tlv::app(tag, f)
     }
 
+    /// Gives the element as JSON (the fields that it has). Why: the viewer sends the tree to the face so.
     pub fn json(&self) -> J {
         let mut m = serde_json::Map::new();
         m.insert("path".into(), json!(self.path));
@@ -338,6 +400,7 @@ impl Element {
     }
 }
 
+/// Gives a Connection as Glow. Why: matrices and connection changes carry it.
 fn connection_tlv(c: &Connection) -> Tlv {
     let mut f = vec![Tlv::ctx(0, Tlv::int(c.target as i64)), Tlv::ctx(1, Tlv::roid(&c.sources))];
     f.extend(c.operation.map(|o| Tlv::ctx(2, Tlv::int(o))));
@@ -345,24 +408,26 @@ fn connection_tlv(c: &Connection) -> Tlv {
     Tlv::app(CONNECTION, f)
 }
 
+/// Gives an ElementCollection. Why: children and commands go in one.
 fn collection(items: Vec<Tlv>) -> Tlv {
     Tlv::app(ELEMENT_COLLECTION, items.into_iter().map(|t| Tlv::ctx(0, t)).collect())
 }
 
-/// A Glow message: Root ▸ RootElementCollection of `items`.
+/// Gives a Glow message: Root ▸ RootElementCollection of `items`. Why: each message has this root.
 pub fn root(items: Vec<Tlv>) -> Vec<u8> {
     Tlv::app(ROOT, vec![Tlv::app(ROOT_ELEMENT_COLLECTION, items.into_iter().map(|t| Tlv::ctx(0, t)).collect())]).encode()
 }
 
-/// A Glow message of elements, qualified.
+/// Gives a Glow message of qualified elements. Why: changes and writes go out so.
 pub fn elements(els: &[Element]) -> Vec<u8> {
     root(els.iter().map(|e| e.tlv(true)).collect())
 }
 
+/// Gives a Command (GetDirectory with all the fields, or an Invoke with its invocation). Why: `command` uses it.
 pub fn command_tlv(cmd: i64, invocation: Option<(i32, &[Value])>) -> Tlv {
     let mut f = vec![Tlv::ctx(0, Tlv::int(cmd))];
     if cmd == GET_DIRECTORY {
-        // every field (dirFieldMask all = -1)
+        // Each field (dirFieldMask all = -1).
         f.push(Tlv::ctx(1, Tlv::int(-1)));
     }
     if let Some((id, args)) = invocation {
@@ -372,7 +437,7 @@ pub fn command_tlv(cmd: i64, invocation: Option<(i32, &[Value])>) -> Tlv {
     Tlv::app(COMMAND, f)
 }
 
-/// A command on the element at `path` (the root when empty), of `kind`.
+/// Gives a command on the element at `path` (the root when empty), of `kind`. Why: the consumer's requests.
 pub fn command(path: &[u32], kind: Kind, cmd: i64, invocation: Option<(i32, &[Value])>) -> Vec<u8> {
     let c = command_tlv(cmd, invocation);
     if path.is_empty() {
@@ -387,14 +452,14 @@ pub fn command(path: &[u32], kind: Kind, cmd: i64, invocation: Option<(i32, &[Va
     root(vec![t])
 }
 
-/// A matrix connection change: `target` gets `sources` by `operation`.
+/// Gives a matrix connection change: `target` gets `sources` by `operation`. Why: the viewer changes crosspoints.
 pub fn connect(path: &[u32], target: u32, sources: &[u32], operation: i64) -> Vec<u8> {
     let mut m = Element::bare(Kind::Matrix, path.to_vec());
     m.connections = vec![Connection { target, sources: sources.to_vec(), operation: Some(operation), disposition: None }];
     elements(&[m])
 }
 
-/// A function's answer.
+/// Gives an InvocationResult. Why: the provider answers each Invoke.
 pub fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8> {
     let tuple = Tlv::seq(result.iter().map(|v| Tlv::ctx(0, v.tlv())).collect());
     Tlv::app(ROOT, vec![Tlv::app(INVOCATION_RESULT, vec![Tlv::ctx(0, Tlv::int(id as i64)), Tlv::ctx(1, Tlv::boolean(success)), Tlv::ctx(2, tuple)])]).encode()
@@ -402,15 +467,16 @@ pub fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8> {
 
 // ---- reading ----
 
-/// What a Glow message held.
+/// One item that a Glow message held. Why: the provider and the consumer act on each kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Element(Element),
-    /// a command on the element at `path` (of `kind`; the root when the path is empty)
+    /// A command on the element at `path` (of `kind`; the root when the path is empty).
     Command { path: Vec<u32>, kind: Option<Kind>, cmd: i64, invocation: Option<(i32, Vec<Value>)> },
     InvocationResult { id: i32, success: bool, result: Vec<Value> },
 }
 
+/// Reads a Glow message into items, each element with its whole path. Why: each message received.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Item>, String> {
     let (t, _) = ber::read(bytes).map_err(|e| e.to_string())?;
     if (t.class, t.tag) != (APPLICATION, ROOT) {
@@ -427,13 +493,14 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Item>, String> {
                 }
             }
             (APPLICATION, INVOCATION_RESULT) => out.push(result_of(inner)),
-            (APPLICATION, 6) => {} // streams: not used here
+            (APPLICATION, 6) => {} // Streams: not used here.
             _ => return Err(format!("unknown root content (tag {})", inner.tag)),
         }
     }
     Ok(out)
 }
 
+/// Reads an InvocationResult. Why: `decode` uses it.
 fn result_of(t: &Tlv) -> Item {
     Item::InvocationResult {
         id: t.field(0).and_then(Tlv::as_int).unwrap_or(0) as i32,
@@ -442,6 +509,7 @@ fn result_of(t: &Tlv) -> Item {
     }
 }
 
+/// Reads one element (or command) under `parent`, and its children. Why: `decode` uses it for both forms.
 fn walk(t: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Vec<Item>) -> Result<(), String> {
     if t.class != APPLICATION {
         return Err(format!("element of class {}", t.class));
@@ -552,6 +620,7 @@ fn walk(t: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Vec<Item>)
 mod tests {
     use super::*;
 
+    /// Checks the round trip of each kind, nested and qualified.
     #[test]
     fn elements_round_trip_nested_and_qualified() {
         let mut n = Element::new(Kind::Node, vec![1], "WBS Ember tree").described("the Tap");
@@ -589,11 +658,12 @@ mod tests {
         assert_eq!(els[2], en);
         assert_eq!(els[3], f);
         assert_eq!(els[4], m);
-        // qualified
+        // The qualified form.
         let items = decode(&elements(&[p.clone()])).unwrap();
         assert_eq!(items, vec![Item::Element(p)]);
     }
 
+    /// Checks the commands, an invocation, its result and a connection change.
     #[test]
     fn commands_and_results() {
         assert_eq!(decode(&command(&[], Kind::Node, GET_DIRECTORY, None)).unwrap(), vec![Item::Command { path: vec![], kind: None, cmd: GET_DIRECTORY, invocation: None }]);

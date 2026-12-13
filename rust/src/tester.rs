@@ -1,17 +1,21 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The tester: opens a provider of its own, walks its whole tree and checks what it says. Read only: it sets nothing.
+//! The tester: it opens a connection of its own to a provider, walks its whole tree and checks what it says. It is
+//! read only: it sets nothing.
 //!
-//!   connect      the TCP connection, how long it took
+//! Why a separate file: the tester is one job, apart from the viewer (viewer.rs). lib.rs calls `start` and `status`.
+//! The checks:
+//!
+//!   connect      the TCP connection, and the time it took
 //!   keep-alive   a keep-alive request answered
 //!   root         GetDirectory on the root answered, as Glow
-//!   framing      every S101 frame's CRC good, no frame broken, multi-packet messages joined
-//!   decode       every message decodes as Glow
-//!   walk         every node's (and matrix's) GetDirectory answered; the slowest answer
-//!   numbers      paths unique; every element has an identifier; identifiers unique among siblings
-//!   parameters   a value of its declared type; an enum's value one of its entries; min ≤ value ≤ max
-//!   matrices     targets and sources as counted; every connection between a target and sources it lists; the labels'
-//!                base paths in the tree
-//!   functions    their arguments and results described
+//!   framing      the CRC of each S101 frame is good, no frame is broken, multi-packet messages are joined
+//!   decode       each message decodes as Glow
+//!   walk         the GetDirectory of each node (and matrix) is answered; the slowest answer
+//!   numbers      the paths are unique; each element has an identifier; the identifiers are unique among siblings
+//!   parameters   a value of its declared type; the value of an enum is one of its entries; min ≤ value ≤ max
+//!   matrices     targets and sources as counted; each connection is between a target and sources that it lists; the
+//!                base paths of the labels are in the tree
+//!   functions    their arguments and results are described
 
 use crate::conn::{addr_of, Conn};
 use crate::glow::{self, Element, Kind, Value};
@@ -21,13 +25,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The most elements walked.
+/// The max. number of elements walked. Why: a very big tree must not fill the memory.
 pub const WALK_MAX: usize = 50_000;
-/// The longest walk.
+/// The max. time of a walk. Why: a slow provider must not keep the test for ever.
 pub const WALK_TIME: Duration = Duration::from_secs(90);
-/// A directory not answered in this long is a failure.
+/// A directory that has no answer in this time is late. Why: a node with no children can send nothing.
 pub const ANSWER_TIME: Duration = Duration::from_secs(5);
 
+/// The result of a check. Why: the face shows pass, warn or fail for each check.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Grade {
     Pass,
@@ -35,6 +40,7 @@ pub enum Grade {
     Fail,
 }
 
+/// One check: its name, its grade and the detail. Why: the face lists each check.
 #[derive(Clone, Debug)]
 pub struct Check {
     pub name: &'static str,
@@ -43,15 +49,18 @@ pub struct Check {
 }
 
 impl Check {
+    /// Gives the check as JSON. Why: GET /api/ember sends the checks.
     fn json(&self) -> J {
         json!({"name": self.name, "grade": match self.grade { Grade::Pass => "pass", Grade::Warn => "warn", Grade::Fail => "fail" }, "detail": self.detail})
     }
 }
 
+/// Gives a check. Why: a short form for the many checks.
 fn ck(name: &'static str, grade: Grade, detail: impl Into<String>) -> Check {
     Check { name, grade, detail: detail.into() }
 }
 
+/// Gives the grade of a list of problems: pass when empty, else warn or fail. Why: each check grades so.
 fn of(problems: &[String], warn_only: bool) -> Grade {
     match (problems.is_empty(), warn_only) {
         (true, _) => Grade::Pass,
@@ -60,6 +69,9 @@ fn of(problems: &[String], warn_only: bool) -> Grade {
     }
 }
 
+/// Gives the detail of a check: `ok` when there is no problem, else the count and the first 4 problems.
+///
+/// Why: the face has room for a short text only.
 fn summary(problems: &[String], ok: String) -> String {
     match problems.len() {
         0 => ok,
@@ -67,7 +79,9 @@ fn summary(problems: &[String], ok: String) -> String {
     }
 }
 
-/// Test the provider at `addr`: the checks, and the tree walked.
+/// Tests the provider at `addr`. Gives the checks and the tree walked.
+///
+/// Why: the user asked for an Ember+ tester. The wire tests also run it on the WBS Ember tree.
 pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     let mut out = Vec::new();
     let t0 = Instant::now();
@@ -80,7 +94,7 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     };
     out.push(ck("connect", Grade::Pass, format!("{} in {:.1} ms", addr_of(addr), t0.elapsed().as_secs_f64() * 1e3)));
 
-    // keep-alive
+    // The keep-alive.
     let _ = c.keepalive();
     let t = Instant::now();
     while c.keepalive_rtt.is_none() && t.elapsed() < Duration::from_secs(2) {
@@ -93,7 +107,7 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
         None => ck("keep-alive", Grade::Warn, "no answer to a keep-alive request in 2 s"),
     });
 
-    // the walk
+    // The walk.
     let start = Instant::now();
     let mut gone: Option<String> = None;
     if let Err(e) = c.get_directory(&[]) {
@@ -114,7 +128,7 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
         let waiting: Vec<Vec<u32>> = c.asked.keys().filter(|p| !c.answered.contains_key(*p)).cloned().collect();
         let stuck: Vec<Vec<u32>> = waiting.iter().filter(|p| c.asked[*p].elapsed() > ANSWER_TIME).cloned().collect();
         for p in &stuck {
-            // a node with no children may say nothing: taken as answered, and noted
+            // A node with no children can send nothing: take it as answered, and note it.
             late.push(if p.is_empty() { "root".into() } else { dotted(p) });
             c.answered.insert(p.clone(), ANSWER_TIME);
         }
@@ -162,10 +176,12 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     (out, c.tree)
 }
 
-/// The checks on a tree as walked.
+/// Gives the checks of a walked tree: numbers, parameters, matrices and functions.
+///
+/// Why: `run` uses it, and the tests check that it finds a tree that is not correct.
 pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     let mut out = Vec::new();
-    // numbers and identifiers
+    // Numbers and identifiers.
     let mut p = Vec::new();
     let mut ids: BTreeMap<(Vec<u32>, String), Vec<u32>> = BTreeMap::new();
     for e in tree.values() {
@@ -181,7 +197,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     }
     out.push(ck("numbers", of(&p, true), summary(&p, format!("{} paths, each identified once among its siblings", tree.len()))));
 
-    // parameters
+    // Parameters.
     let mut p = Vec::new();
     let mut n = 0;
     for e in tree.values().filter(|e| e.kind == Kind::Parameter) {
@@ -229,7 +245,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     }
     out.push(ck("parameters", of(&p, false), summary(&p, format!("{n} parameters, each value its type and in range"))));
 
-    // matrices
+    // Matrices.
     let mut p = Vec::new();
     let mut n = 0;
     for e in tree.values().filter(|e| e.kind == Kind::Matrix) {
@@ -269,7 +285,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     }
     out.push(ck("matrices", of(&p, false), summary(&p, format!("{n} matrices, every connection between a target and sources they have"))));
 
-    // functions
+    // Functions.
     let mut p = Vec::new();
     let fs: Vec<&Element> = tree.values().filter(|e| e.kind == Kind::Function).collect();
     for f in &fs {
@@ -283,6 +299,9 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
 
 // ---- the last test, for the face ----
 
+/// The last test: the address, if it runs, the times, the checks and the elements.
+///
+/// Why: the face shows the last test until the next one.
 #[derive(Default)]
 struct Last {
     addr: String,
@@ -293,12 +312,13 @@ struct Last {
     elements: usize,
 }
 
+/// Locks the last test. Why: the test thread writes it, and the API reads it.
 fn last() -> MutexGuard<'static, Last> {
     static L: OnceLock<Mutex<Last>> = OnceLock::new();
     L.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Test `addr` in the background (one test at a time).
+/// Tests `addr` in a thread (one test at a time). Why: a test takes up to 90 s; the API must answer at once.
 pub fn start(addr: &str) -> Result<(), String> {
     let addr = addr_of(addr);
     {
@@ -326,6 +346,9 @@ pub fn start(addr: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// Gives the last test for GET /api/ember, with a verdict (running, fail, warn, pass). Null before the first test.
+///
+/// Why: the face shows the test.
 pub fn status() -> J {
     let l = last();
     if l.addr.is_empty() {

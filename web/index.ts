@@ -1,28 +1,38 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
 /**
- * EMBER+, a tab of the Discovery bay (user, 2026-12-12: "an ember+ viewer and tester … transmit an ember tree that is
- * all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree"). The TAP does the work (GET / POST
- * /api/ember, this repo's rust/).
+ * The face of EMBER+: a tab of the Discovery bay.
  *
- *   NODE       the WBS Ember tree this TAP serves: CONTROL (consumers may set, connect and invoke; off: read only),
- *              ADVERTISE (on Bonjour as _ember._tcp), its address and its consumers. A provider added by hand.
- *   PROVIDERS  this TAP's tree, those heard, those added. Click: opened in the viewer. Lit while open.
- *   VIEWER     the open provider's tree: a node clicked opens (its directory walked), an element clicked shows its
- *              fields; a parameter is set, a function invoked, a matrix's crosspoints clicked.
- *   TEST       the open provider walked whole on a connection of its own and checked: a lamp a check.
+ * Why: the user asked for it (user, 2026-12-12: "an ember+ viewer and tester … transmit an ember tree that is
+ * all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree"). The TAP does the work (GET / POST
+ * /api/ember, this repo's rust/). This file draws the modules and sends the clicks.
+ *
+ *   NODE       the WBS Ember tree that this TAP serves: CONTROL (consumers can set, connect and invoke; off: read
+ *              only), ADVERTISE (on Bonjour as _ember._tcp), its address and its consumers. A form adds a provider.
+ *   PROVIDERS  this TAP's tree, the providers heard, the providers added. Click one to open it in the viewer. It is
+ *              lit while open.
+ *   VIEWER     the tree of the open provider. Click a node to open it (its directory is walked). Click an element to
+ *              see its fields. Set a parameter, invoke a function, or click the crosspoints of a matrix.
+ *   TEST       the open provider, walked whole on a connection of its own and checked: one lamp for each check.
  */
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 
+/** The address of the Tap. Why: the Tap runs Ember+ and its API. */
 const DAEMON = 'http://localhost:8467';
+/** The poll period, in ms. Why: the viewer shows changes in approx. 1 s, and the poll keeps the provider open. */
 const POLL_MS = 1000;
+/** The names of the Glow parameter types, by number. Why: the fields show the type by name. */
 const TYPES = ['null', 'integer', 'real', 'string', 'boolean', 'trigger', 'enum', 'octets'];
+/** The names of the Glow access values, by number. Why: the fields show the access by name. */
 const ACCESS = ['none', 'read', 'write', 'read/write'];
 
+/** Escapes text for HTML. Why: names and values come from the network and go into innerHTML. */
 const esc = (v: unknown) =>
   String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+/** Gives a path as "1.2.3". Why: the API and the data attributes use paths so. */
 const dot = (p: number[]) => p.join('.');
+/** Gives a value as short text (JSON text in one line, — for none). Why: API blocks hold JSON text. */
 const show = (v: unknown): string => {
   if (v === null || v === undefined) return '—';
   if (typeof v === 'string') {
@@ -33,6 +43,7 @@ const show = (v: unknown): string => {
   return JSON.stringify(v);
 };
 
+/** The view of the EMBER+ tab. Why: src/views/discovery-view.ts mounts it (rack page "EMBER+"). */
 export class EmberView {
   private d: any = null;
   private online: boolean | null = null;
@@ -44,6 +55,7 @@ export class EmberView {
 
   constructor(private el: HTMLElement) {}
 
+  /** Draws the NODE, VIEWER and TEST modules, connects the events and the API hover, and starts the poll. */
   build(): this {
     this.el.innerHTML = `
       <section class="dv-m498 em-node" data-rack-break="page" data-rack-group="EMBER+" aria-label="WBS Ember tree">
@@ -81,6 +93,7 @@ export class EmberView {
     return this;
   }
 
+  /** Reads GET /api/ember (with the open provider and its expanded paths). With no reply, it shows NO TAP. */
   private poll(): void {
     const q = this.addr ? `?open=${encodeURIComponent(this.addr)}&expand=${encodeURIComponent([...this.expand].join(','))}` : '';
     fetch(`${DAEMON}/api/ember${q}`, { cache: 'no-store' })
@@ -89,6 +102,7 @@ export class EmberView {
       .catch(() => { this.online = false; this.d = null; this.render(); });
   }
 
+  /** Sends a POST /api/ember, shows an error, or draws the reply. Why: each key and form changes the Tap's state. */
   private post(body: unknown): Promise<any> {
     return fetch(`${DAEMON}/api/ember`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       .then((r) => r.json())
@@ -99,14 +113,18 @@ export class EmberView {
       });
   }
 
+  /** Shows a short message under the fields (red when `bad`). Why: the result of a set or an invoke. */
   private say(msg: string, bad = false): void {
     const s = this.el.querySelector<HTMLElement>('[data-em-msg]');
     if (s) { s.textContent = msg; s.classList.toggle('dv-bad', bad); }
   }
 
+  /** Gives the elements of the open provider. */
   private els(): any[] { return this.d?.receive?.open?.elements ?? []; }
+  /** Gives the element at path `p`. */
   private at(p: string): any { return this.els().find((e) => dot(e.path) === p); }
 
+  /** Does a click: CONTROL, ADVERTISE, add, test, remove, open, an element, a set, a crosspoint, connect or invoke. */
   private click(e: Event): void {
     const t = e.target as HTMLElement;
     const k = t.closest<HTMLElement>('[data-em]')?.dataset.em;
@@ -147,7 +165,7 @@ export class EmberView {
       const [tg, src] = xp.split(':').map(Number);
       const m = this.at(this.pick);
       const on = (m?.connections ?? []).some((c: any) => c.target === tg && (c.sources ?? []).includes(src));
-      const one = m?.matrixType !== 2; // oneToN / oneToOne: a target takes one source
+      const one = m?.matrixType !== 2; // oneToN / oneToOne: a target takes one source.
       this.post({ connect: { addr: this.addr, path: this.pick, target: tg, sources: [src], operation: on ? 'disconnect' : one ? 'absolute' : 'connect' } });
       return;
     }
@@ -164,14 +182,17 @@ export class EmberView {
     }
   }
 
+  /** Closes node `p` and each node below it. Why: a second click on an open node closes it. */
   private collapse(p: string): void {
     [...this.expand].forEach((x) => { if (x === p || x.startsWith(`${p}.`)) this.expand.delete(x); });
   }
 
+  /** Gives the base paths of a matrix's labels. Why: the grid shows the names of the targets and sources. */
   private labelsOf(m: any): string[] {
     return (m?.labels ?? []).map((l: any) => dot(l.basePath));
   }
 
+  /** Enter sends the typed value, Escape stops the edit. Why: a parameter is set by typing. */
   private keydown(e: KeyboardEvent): void {
     const inp = e.target as HTMLInputElement;
     if (!inp.classList?.contains('em-edit')) return;
@@ -180,6 +201,7 @@ export class EmberView {
     this.commit(inp.value);
   }
 
+  /** Sends a typed value in the parameter's type (boolean, number, or text). Why: the API sets the parameter. */
   private commit(raw: string): void {
     const x = this.at(this.pick);
     if (!x) return;
@@ -190,6 +212,7 @@ export class EmberView {
     this.editing = false;
   }
 
+  /** Opens the provider `addr` in the viewer (empty: closes it). Why: a click on a provider. */
   private open(addr: string): void {
     this.addr = addr;
     this.expand.clear();
@@ -199,7 +222,7 @@ export class EmberView {
     this.poll();
   }
 
-  /** modules of rows, 8 a module (the rack lays them out) */
+  /** Gives modules of rows, 8 rows in each module (the rack lays them out). Why: the providers list can be long. */
   private m498(label: string, rows: string[], empty: string): string {
     const chunks: string[][] = [];
     for (let i = 0; i < Math.max(1, rows.length); i += 8) chunks.push(rows.slice(i, i + 8));
@@ -210,6 +233,7 @@ export class EmberView {
     </div>`).join('');
   }
 
+  /** Draws the state, the providers, the test and the viewer, only when they changed. Why: a redraw resets the input. */
   private render(): void {
     const mode = this.el.querySelector<HTMLElement>('[data-em-mode]')!;
     if (this.online === false) {
@@ -219,7 +243,7 @@ export class EmberView {
     }
     const d = this.d;
     if (!d) return;
-    // not under a hand that is picking or typing
+    // Do not redraw while the user picks or types.
     const f = document.activeElement;
     if (f && this.el.contains(f) && /^(SELECT|INPUT|TEXTAREA)$/.test(f.tagName)) return;
     const tx = d.transmit ?? {}, rx = d.receive ?? {}, open = rx.open, test = d.test;
@@ -264,7 +288,7 @@ export class EmberView {
     const st = open?.state ?? 'connecting';
     setTitle(st === 'live' ? String(name).split(' · ')[0] : `${name} · ${String(st).toUpperCase()}`);
     if (open?.error) { tree.innerHTML = `<div class="dv-err">${esc(open.error)}</div>`; props.innerHTML = ''; return; }
-    // the tree in order: each element after its parent
+    // The tree in order: each element after its parent.
     const all: any[] = (open?.elements ?? []).slice().sort((a: any, b: any) => {
       for (let i = 0; i < Math.min(a.path.length, b.path.length); i++) if (a.path[i] !== b.path[i]) return a.path[i] - b.path[i];
       return a.path.length - b.path.length;
@@ -280,12 +304,14 @@ export class EmberView {
     props.innerHTML = this.renderProps(this.at(this.pick), open);
   }
 
+  /** Gives a parameter's value as text: an enum by name, a real with 2 decimals. Why: the tree and the fields show it. */
   private valueText(x: any): string {
     if (x.enum && typeof x.value === 'number') return x.enum.find((e: any) => e[1] === x.value)?.[0] ?? String(x.value);
     if (typeof x.value === 'number' && x.type === 2) return String(Math.round(x.value * 100) / 100);
     return show(x.value);
   }
 
+  /** Draws the TEST module: the verdict and one lamp for each check. Why: the user asked for an Ember+ tester. */
   private renderTest(test: any): void {
     const v = this.el.querySelector<HTMLElement>('[data-em-verdict]')!;
     const box = this.el.querySelector<HTMLElement>('[data-em-checks]')!;
@@ -296,6 +322,7 @@ export class EmberView {
       `<div class="em-check em-g-${c.grade}" title="${esc(c.detail)}"><span class="em-lamp" aria-label="${c.grade}"></span><span class="em-cname">${esc(c.name)}</span><span class="em-detail">${esc(c.detail)}</span></div>`).join('');
   }
 
+  /** Gives the fields of the picked element, with the tools to set, invoke or connect it. Why: the viewer's right side. */
   private renderProps(x: any, open: any): string {
     if (!x) return `<div class="em-hint">${open?.known ?? 0} elements known</div><div class="em-msg" data-em-msg></div>`;
     const rows: [string, string][] = [['path', dot(x.path)], ['kind', x.kind]];
@@ -323,8 +350,11 @@ export class EmberView {
     return `${tools}${rows.map(([k, v]) => `<div class="em-prop"><span class="em-pname">${esc(k)}</span><span class="em-v">${esc(v)}</span></div>`).join('')}<div class="em-msg" data-em-msg></div>`;
   }
 
-  /** a matrix: a lamp a crosspoint, lit where connected, click to connect or disconnect; too big for that (the
-   *  router's hundreds of flows), each target with what it takes (× takes one off) and a bar to connect one more */
+  /**
+   * Gives a matrix: one lamp for each crosspoint, lit where connected; click to connect or disconnect. A matrix that is
+   * too big for that (the router's hundreds of flows) shows each target with its sources (× removes one) and a bar to
+   * connect one more. Why: the user changes the router's connections from the viewer.
+   */
   private grid(m: any): string {
     const ts: number[] = m.targets ?? Array.from({ length: m.targetCount ?? 0 }, (_, i) => i);
     const ss: number[] = m.sources ?? Array.from({ length: m.sourceCount ?? 0 }, (_, i) => i);
@@ -353,7 +383,7 @@ export class EmberView {
     return `${bar}<div class="em-xlist">${rows}</div>`;
   }
 
-  /** What a control here is on the TAP, for the card a resting pointer opens. */
+  /** Gives the API of a control, for the card that a resting pointer opens. Why: the API hover shows the call of each key. */
   private apiOf(el: Element): ApiTarget | null {
     if (!this.el.contains(el)) return null;
     const h = el as HTMLElement, d = h.dataset, D = this.d ?? {};

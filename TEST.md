@@ -1,29 +1,46 @@
 # Test: EMBER+
 
-## Automated
+## Automated test
 
-From the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca)):
+Run this command in the XTM ([XTM.WBSps.ca](https://github.com/WardBeckSystems/XTM.WBSps.ca)):
 
 ```sh
 node tools/module-test.mjs Ember-Plus.WBSps.ca
 ```
 
-It runs [test/module-test.json](test/module-test.json): links, `cargo test -p wbs-ember`, the XTM headless (the EMBER+ modules on the page), and `GET /api/ember` when the Tap answers.
+The command uses [test/module-test.json](test/module-test.json). It checks these items:
 
-`cargo test -p wbs-ember` covers:
+| Check | What it checks |
+|---|---|
+| Links | The links in the documents |
+| `cargo test -p wbs-ember` | See the list below |
+| The XTM, headless, on DISCOVERY | The modules `.em-node`, `.em-viewer` and `.em-test` on the page |
+| `GET /api/ember` (only when the Tap answers) | The keys `transmit`, `receive`, `test`, `events` |
+
+`cargo test -p wbs-ember` checks these items:
 
 - BER: integers, reals (all forms), relative OIDs, definite and indefinite lengths, high tag numbers.
-- S101: escaping, CRC, multi-packet messages, keep-alives.
-- Glow: every element kind and command, nested and qualified, round trip.
-- Another provider's recorded root reply read.
-- The WBS Ember tree: the IS-12 devices by oid, the router matrix, the IS-05 receivers, and the unsaid name absent from every byte.
-- Writes: refused with CONTROL off; parameters, enums, crosspoints and functions with it on.
-- Over a socket: the tester passes the tree and flags one that lies; a consumer's set, connect and invoke.
+- S101: the escape, the CRC, multi-packet messages, keep-alives.
+- Glow: each element kind and command, nested and qualified, round trip.
+- A recorded root reply of another provider.
+- The WBS Ember tree: the IS-12 devices by oid, the router matrix, the IS-05 receivers, and the unsaid name in no
+  byte.
+- Writes: refused with CONTROL off; parameters, enums, crosspoints and functions with CONTROL on.
+- Over a socket: the tester passes the tree and finds a tree that is not correct; a consumer's set, connect and
+  invoke.
 
-## By hand
+To test a live provider (WBS_EMBER_TEST_ADDR, default 127.0.0.1:9000), run `cargo test -p wbs-ember -- --ignored`.
 
-1. DISCOVERY ▸ EMBER+. PROVIDERS: click **WBS Ember tree · THIS TAP**. VIEWER: `WBS Ember tree` ▸ `NMOS-IS-12` lists every module; open one: its DeviceManager, its API blocks and its parameters, the same oids as NMOS IS-12 shows.
-2. `connections` ▸ `router`: the crosspoint grid; the routes the ROUTER tab shows are lit.
-3. **TEST**: every lamp green (walk: some thousands of elements).
-4. With CONTROL off, click a crosspoint: it stays as it was (refused). With CONTROL on, it changes, and the ROUTER tab follows. Turn CONTROL off again.
-5. Any other Ember+ consumer (Lawo's Ember+ Viewer, for one) on `<tap>:9000` sees the same tree.
+## Test by hand
+
+1. Open DISCOVERY ▸ EMBER+. In PROVIDERS, click **WBS Ember tree · THIS TAP**. In VIEWER, open `WBS Ember tree` ▸
+   `NMOS-IS-12`: make sure that it lists each module. Open one: make sure that it shows its DeviceManager, its API
+   blocks and its parameters, with the same oids as NMOS IS-12 shows.
+2. Open `connections` ▸ `router`. Make sure that the crosspoints of the routes that the ROUTER tab shows are lit.
+3. Push **TEST**. Make sure that each lamp is green (walk: some thousands of elements).
+4. With CONTROL off, click a crosspoint: make sure that it stays as it was (refused). With CONTROL on, make sure that
+   it changes, and that the ROUTER tab follows. Turn CONTROL off again.
+5. Connect another Ember+ consumer (for example Lawo's Ember+ Viewer) to `<tap>:9000`. Make sure that it shows the
+   same tree.
+
+Last test by hand: not recorded.

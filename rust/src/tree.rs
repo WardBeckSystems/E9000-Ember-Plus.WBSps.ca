@@ -1,5 +1,8 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The WBS Ember tree: the Tap as one Ember+ tree, built when asked from what the Tap holds now.
+//! The WBS Ember tree: the Tap as one Ember+ tree, built when asked for, from what the Tap holds now.
+//!
+//! Why a separate file: the layout of the tree and its writes are one job, apart from the TCP side (provider.rs) and
+//! the live Tap (tap.rs). The tree reads the Tap only through the `Source` trait, so that the tests can use a fake.
 //!
 //!   1           WBS Ember tree
 //!   1.1         identity          product, host, version, port, control (writes allowed)
@@ -14,12 +17,13 @@
 //!     1.3.1     router            matrix nToN: targets 1 … 44 (RTR 1-12, INS CH 1-24, INS SG 1-8), sources = the
 //!                                 MXL flows (numbered as first seen, kept for the Tap's run), connections = routes
 //!     1.3.2     names             the matrix's labels: 1 targets, 2 sources (a string per number)
-//!     1.3.3     IS-05             one node per NMOS receiver the IS-05 rack lists: id, sender, active, transport, node
+//!     1.3.3     IS-05             one node for each NMOS receiver that the IS-05 rack lists: id, sender, active,
+//!                                 transport, node
 //!
-//! Writes (a parameter's value, a matrix connection, a function) only while CONTROL is on (off by default), each
-//! through the module's own POST. Nothing named for one broadcaster's set is in it (user, 2026-12-12: "BE SURE to not
-//! use the name CBC in this transmitter and ember receiver"): such a module, path, label or value is left out
-//! (`clean`, `scrub`).
+//! Writes (a parameter's value, a matrix connection, a function) occur only while CONTROL is on (off by default).
+//! Each write goes through the module's own POST. Nothing named for one broadcaster's set is in the tree (user,
+//! 2026-12-12: "BE SURE to not use the name CBC in this transmitter and ember receiver"). Such a module, path, label
+//! or value is left out (`clean`, `scrub`).
 
 use crate::glow::{self, Connection, Element, Kind, Value};
 use serde_json::{json, Value as J};
@@ -28,19 +32,22 @@ use std::sync::Arc;
 use wbs_is12::model::{self as is12, Device as Is12Device, Kind as ObjKind};
 use wbs_plugin::params::{Kind as PKind, Param};
 
+/// The name of the tree. Why: the user asked for it (user, 2026-12-12: "just call it WBS Ember tree").
 pub const TREE: &str = "WBS Ember tree";
-/// The longest text a value carries.
+/// The max. length of a text value, in bytes. Why: a big API answer must not make a too big message.
 const TEXT_MAX: usize = 8192;
 
-/// A word not carried in the tree, any case.
+/// The word that the tree must not carry, in any case. Why: the user asked for it (see the file comment).
 const UNSAID: &str = "cbc";
 
-/// Clean of the unsaid word.
+/// True when `s` does not have the unsaid word. Why: each name and value is checked before it goes into the tree.
 pub fn clean(s: &str) -> bool {
     !s.to_lowercase().contains(UNSAID)
 }
 
-/// A JSON value with every key, string and entry naming the unsaid word taken out.
+/// Gives a JSON value without each key, string and entry that has the unsaid word.
+///
+/// Why: API answers go into the tree as text, and must be clean.
 pub fn scrub(v: J) -> J {
     match v {
         J::String(s) if !clean(&s) => J::Null,
@@ -50,6 +57,7 @@ pub fn scrub(v: J) -> J {
     }
 }
 
+/// Gives a JSON value as clean text, cut at TEXT_MAX on a character boundary. Why: the tree's text values.
 fn text(v: J) -> String {
     let s = match scrub(v) {
         J::String(s) => s,
@@ -66,7 +74,9 @@ fn text(v: J) -> String {
     }
 }
 
-/// One module as the tree sees it.
+/// One module as the tree sees it: its IS-12 identity, endpoints and parameters.
+///
+/// Why: the tree builds the module's IS-12 device from it, with the same oids as its IS-12 control.
 #[derive(Clone)]
 pub struct Module {
     pub name: String,
@@ -78,29 +88,36 @@ pub struct Module {
     pub params: Vec<Param>,
 }
 
-/// What the tree asks of the Tap.
+/// What the tree asks of the Tap. Why: the live Tap (tap.rs) and the test fake both give it.
 pub trait Source: Send + Sync {
-    /// the modules, sorted by name, without the unsaid word (shared: asked often)
+    /// Gives the modules, sorted by name, without the unsaid word (shared, because the tree asks often).
     fn modules(&self) -> Arc<Vec<Module>>;
+    /// Gives GET `path?query` (None: no such route).
     fn get(&self, path: &str, query: &str) -> Option<Result<J, String>>;
+    /// Gives POST `path` with `body` (None: no such route).
     fn post(&self, path: &str, body: &J) -> Option<Result<J, String>>;
-    /// An API block's value: GET, but never holding a consumer up (a slow answer comes on a later ask)
+    /// Gives the value of an API block: a GET that never holds a consumer (a slow answer comes on a later ask).
     fn value_of(&self, path: &str) -> Option<Result<J, String>> {
         self.get(path, "")
     }
+    /// Gives the value of a parameter.
     fn param_value(&self, path: &str) -> J;
+    /// Sets a parameter (an action: fires it).
     fn param_set(&self, path: &str, value: &J) -> Result<J, String>;
-    /// writes allowed
+    /// True when writes are permitted (CONTROL).
     fn control(&self) -> bool;
+    /// Gives the host name.
     fn host(&self) -> String;
+    /// Gives the provider's port.
     fn port(&self) -> u16;
-    /// the number a router source (an MXL flow) has: given once, kept
+    /// Gives the number of a router source (an MXL flow): given once, then kept.
     fn source_number(&self, flow: &str) -> u32;
 }
 
-/// What a write did: the elements changed (to send to every consumer), or why not.
+/// What a write did: the elements changed (to send to each consumer), or why not. Why: the provider broadcasts them.
 pub type Wrote = Result<Vec<Element>, String>;
 
+/// Gives a read-only parameter with a value. Why: the identity and IS-05 values.
 fn param(path: Vec<u32>, id: &str, v: Value) -> Element {
     let mut e = Element::new(Kind::Parameter, path, id);
     e.ptype = Some(match v.type_of() {
@@ -112,41 +129,48 @@ fn param(path: Vec<u32>, id: &str, v: Value) -> Element {
     e
 }
 
+/// Gives a read-only string parameter. Why: most fixed values of the tree are text.
 fn sparam(path: Vec<u32>, id: &str, s: impl Into<String>) -> Element {
     let mut e = param(path, id, Value::Str(s.into()));
     e.ptype = Some(glow::T_STRING);
     e
 }
 
+/// Gives an online node. Why: each branch of the tree.
 fn node(path: Vec<u32>, id: &str, description: impl Into<String>) -> Element {
     let mut e = Element::new(Kind::Node, path, id).described(description);
     e.is_online = Some(true);
     e
 }
 
+/// The tree of one consumer session, over a source, with its caches.
+///
+/// Why: a walk asks for the same devices and reads many times. The caches live as long as the session.
 pub struct Tree<'a> {
     pub src: &'a dyn Source,
-    /// each module's IS-12 device, built once (its objects stay put; their values are read when asked)
+    /// The IS-12 device of each module, built once (its objects do not change; their values are read when asked).
     devices: std::cell::RefCell<BTreeMap<String, Arc<Is12Device>>>,
-    /// the router's, the flows' and the IS-05 rack's answers, kept a second (a walk asks for them over and over)
+    /// The answers of the router, the flows and the IS-05 rack, kept for 1 s (a walk asks for them again and again).
     reads: std::cell::RefCell<BTreeMap<String, (std::time::Instant, Option<J>)>>,
 }
 
 impl<'a> Tree<'a> {
+    /// Gives a tree over `src` with empty caches. Why: each consumer session has its own tree.
     pub fn new(src: &'a dyn Source) -> Tree<'a> {
         Tree { src, devices: Default::default(), reads: Default::default() }
     }
 
-    /// The modules on the tree, by number (1 …).
+    /// Gives the modules on the tree (number n is index n − 1). Why: the branch 1.2 numbers them so.
     fn modules(&self) -> Arc<Vec<Module>> {
         self.src.modules()
     }
 
+    /// Gives module number `n` (1 …). Why: each path under 1.2 starts with it.
     fn module(&self, n: u32) -> Option<Module> {
         self.modules().get(n.checked_sub(1)? as usize).cloned()
     }
 
-    /// GET `path?query`, kept a second.
+    /// Gives GET `path?query`, kept for 1 s. Why: the router, the flows and IS-05 are read many times in a walk.
     fn read(&self, path: &str, query: &str) -> Option<J> {
         let k = format!("{path}?{query}");
         if let Some((t, v)) = self.reads.borrow().get(&k) {
@@ -159,7 +183,9 @@ impl<'a> Tree<'a> {
         v
     }
 
-    /// The module's IS-12 device: its objects by the oids its IS-12 control gives them.
+    /// Gives the module's IS-12 device (built once): its objects by the oids that its IS-12 control gives them.
+    ///
+    /// Why: the tree must have the same oids as IS-12.
     fn device(&self, m: &Module) -> Arc<Is12Device> {
         if let Some(d) = self.devices.borrow().get(&m.name) {
             return d.clone();
@@ -172,6 +198,7 @@ impl<'a> Tree<'a> {
         d
     }
 
+    /// True when an IS-12 object has no unsaid word in its role, description, path or label. Why: such objects are left out.
     fn obj_clean(o: &is12::Obj) -> bool {
         clean(&o.role)
             && clean(&o.description)
@@ -182,12 +209,12 @@ impl<'a> Tree<'a> {
             }
     }
 
-    /// The element at `path` (without its children).
+    /// Gives the element at `path` (without its children). Why: GetDirectory and the watch need single elements.
     pub fn element(&self, path: &[u32]) -> Option<Element> {
         if path.is_empty() {
             return None;
         }
-        // one IS-12 object: made alone (not its siblings, each with its value)
+        // One IS-12 object: make it alone (not its siblings, each with its value).
         if let [1, 2, m, oid] = path {
             let module = self.module(*m)?;
             let d = self.device(&module);
@@ -198,7 +225,9 @@ impl<'a> Tree<'a> {
         self.children(parent)?.into_iter().find(|e| e.path == path)
     }
 
-    /// What GetDirectory on `path` answers: its children (the root's: the tree's one node).
+    /// Gives what GetDirectory on `path` answers: its children (for the root: the one node of the tree).
+    ///
+    /// Why: the provider answers each GetDirectory from it. None: no such path.
     pub fn children(&self, path: &[u32]) -> Option<Vec<Element>> {
         let p = |tail: &[u32]| [path, tail].concat();
         Some(match path {
@@ -254,14 +283,14 @@ impl<'a> Tree<'a> {
                 ]
             }
             _ => match self.element(path) {
-                // a parameter, matrix or function has no children: answered with itself
+                // A parameter, matrix or function has no children: the answer is the element itself.
                 Some(e) if e.kind != Kind::Node => Vec::new(),
                 _ => return None,
             },
         })
     }
 
-    /// An IS-12 object as an element under the module's node.
+    /// Gives an IS-12 object as an element under the module's node. Why: branch 1.2.m.
     fn object(&self, module_path: &[u32], m: &Module, o: &is12::Obj) -> Element {
         let path = [module_path, &[o.oid]].concat();
         let desc = format!("{} · oid {} · {}", is12::class_name(&o.class_id), o.oid, o.user_label.clone().unwrap_or_else(|| o.description.clone()));
@@ -274,6 +303,9 @@ impl<'a> Tree<'a> {
         }
     }
 
+    /// Gives an IS-12 parameter as a Glow parameter (or a function for an action), with its range, step and unit.
+    ///
+    /// Why: a consumer shows and sets each parameter in its type.
     fn param_element(&self, path: Vec<u32>, role: &str, p: &Param) -> Element {
         let raw = self.src.param_value(&p.path);
         let mut e = Element::new(Kind::Parameter, path.clone(), role);
@@ -317,6 +349,9 @@ impl<'a> Tree<'a> {
         e
     }
 
+    /// Gives the children of an IS-12 object: the DeviceManager fields, the classes, or an API block's fields.
+    ///
+    /// Why: branch 1.2.m.o.
     fn object_children(&self, path: &[u32], m: &Module, d: &Is12Device, o: &is12::Obj) -> Vec<Element> {
         let p = |n: u32| [path, &[n]].concat();
         match &o.kind {
@@ -366,7 +401,7 @@ impl<'a> Tree<'a> {
         }
     }
 
-    /// The router's destinations: (number, name, flows routed).
+    /// Gives the router's destinations: (number, name, flows routed). Why: the matrix targets and connections.
     fn router_outputs(&self) -> Vec<(u32, String, Vec<String>)> {
         let Some(r) = self.read("/api/router", "") else { return Vec::new() };
         r["outputs"]
@@ -384,7 +419,7 @@ impl<'a> Tree<'a> {
             .unwrap_or_default()
     }
 
-    /// The router's sources: every MXL flow that may feed it, (number, flow id, name).
+    /// Gives the router's sources: each MXL flow that can feed it, (number, flow id, name). Why: the matrix sources.
     fn router_sources(&self) -> Vec<(u32, String, String)> {
         let mut flows: BTreeMap<String, String> = BTreeMap::new();
         if let Some(m) = self.read("/api/mxl", "") {
@@ -399,7 +434,7 @@ impl<'a> Tree<'a> {
                 d.values().filter_map(|d| d["flows"].as_array()).flatten().for_each(&mut add);
             }
         }
-        // a flow routed now is a source even when the list missed it
+        // A flow routed now is a source, also when the list does not have it.
         for (_, _, inputs) in self.router_outputs() {
             for f in inputs {
                 flows.entry(f.clone()).or_insert(f);
@@ -410,13 +445,14 @@ impl<'a> Tree<'a> {
         v
     }
 
+    /// Gives the router as an nToN matrix. Why: branch 1.3.1, the user asked for the connections.
     fn router(&self) -> Element {
         let outs = self.router_outputs();
         let srcs = self.router_sources();
         let num: BTreeMap<&str, u32> = srcs.iter().map(|(n, id, _)| (id.as_str(), *n)).collect();
         let mut m = Element::new(Kind::Matrix, vec![1, 3, 1], "router").described("The Tap's router: each destination the sum of the flows routed to it");
         m.matrix_type = Some(glow::N_TO_N);
-        m.addressing_mode = Some(1); // non-linear: sources are numbered as first seen
+        m.addressing_mode = Some(1); // Non-linear: the sources are numbered in the order first seen.
         m.target_count = Some(outs.len() as i64);
         m.source_count = Some(srcs.len() as i64);
         m.labels = vec![(vec![1, 3, 2], "names".into())];
@@ -429,7 +465,7 @@ impl<'a> Tree<'a> {
         m
     }
 
-    /// The IS-05 rack's receivers, all pages: (number, row). Numbered in the rack's order.
+    /// Gives the receivers of the IS-05 rack, all pages (max. 64): (number, row), in the rack's order. Why: branch 1.3.3.
     fn receivers(&self) -> Vec<(u32, J)> {
         let mut out = Vec::new();
         let mut page = 0;
@@ -451,7 +487,9 @@ impl<'a> Tree<'a> {
 
     // ---- writes ----
 
-    /// A consumer set the parameter at `path` to `v`.
+    /// Sets the parameter at `path` to `v` for a consumer. Gives the changed element.
+    ///
+    /// Why: a consumer writes parameters. Errors: CONTROL off, not a parameter, an enum index out of range.
     pub fn set(&self, path: &[u32], v: &Value) -> Wrote {
         if !self.src.control() {
             return Err("CONTROL is off: the WBS Ember tree is read only".into());
@@ -473,7 +511,9 @@ impl<'a> Tree<'a> {
         Ok(vec![self.element(path).ok_or("gone")?])
     }
 
-    /// A consumer changed the router's connections.
+    /// Changes the router's connections for a consumer (absolute, connect, disconnect). Gives the new matrix.
+    ///
+    /// Why: a consumer changes crosspoints. Errors: CONTROL off, an unknown target or source.
     pub fn connect(&self, path: &[u32], conns: &[Connection]) -> Wrote {
         if path != [1, 3, 1] {
             return Err("not a matrix".into());
@@ -504,7 +544,9 @@ impl<'a> Tree<'a> {
         Ok(vec![self.router()])
     }
 
-    /// A consumer invoked the function at `path`: its result.
+    /// Invokes the function at `path` for a consumer: an action, or an API block's Post(). Gives the result.
+    ///
+    /// Why: a consumer invokes functions. Errors: CONTROL off, no such function, a body that is not JSON.
     pub fn invoke(&self, path: &[u32], args: &[Value]) -> Result<Vec<Value>, String> {
         if !self.src.control() {
             return Err("CONTROL is off: the WBS Ember tree is read only".into());
@@ -531,13 +573,14 @@ impl<'a> Tree<'a> {
     }
 }
 
-/// Modules as the tree wants them: sorted by name, the unsaid word left out.
+/// Gives the modules as the tree wants them: sorted by name, without the unsaid word. Why: each source calls it.
 pub fn sorted_clean(mut m: Vec<Module>) -> Vec<Module> {
     m.retain(|m| clean(&m.name));
     m.sort_by(|a, b| a.name.cmp(&b.name));
     m
 }
 
+/// True for true, a number ≠ 0, or "1" / "true" / "on" / "yes". Why: parameters give booleans in many forms.
 fn wbs_truthy(v: &J) -> bool {
     match v {
         J::Bool(b) => *b,
@@ -552,6 +595,9 @@ pub mod tests {
     use super::*;
     use std::sync::Mutex;
 
+    /// A fake Tap: three modules (one left out), a router, flows, IS-05 pages, and a record of the writes.
+    ///
+    /// Why: the tests of the tree and the wire tests need a known source.
     pub struct Fake {
         pub control: bool,
         pub posts: Mutex<Vec<(String, J)>>,
@@ -560,11 +606,13 @@ pub mod tests {
     }
 
     impl Fake {
+        /// Gives a fake with CONTROL `control`. Why: the tests check both states.
         pub fn new(control: bool) -> Fake {
             Fake { control, posts: Mutex::new(Vec::new()), sets: Mutex::new(Vec::new()), routes: Mutex::new(BTreeMap::from([(1, vec!["wbs-flow-ref-tone".to_string()]), (2, vec![])])) }
         }
     }
 
+    /// A fixed source. Why: the tests know each value.
     impl Source for Fake {
         fn modules(&self) -> Arc<Vec<Module>> {
             let m = |name: &str, eps: Vec<(String, bool, bool)>, params: Vec<Param>| Module {
@@ -635,7 +683,7 @@ pub mod tests {
         }
     }
 
-    /// Every element of the tree, walked as a consumer would.
+    /// Gives each element of the tree, walked as a consumer does. Why: the tests check the whole tree.
     pub fn walk(t: &Tree) -> Vec<Element> {
         let mut out = Vec::new();
         let mut todo = vec![Vec::new()];
@@ -650,6 +698,7 @@ pub mod tests {
         out
     }
 
+    /// Checks the tree: the IS-12 devices, the parameters, an API block, the router, IS-05, and no unsaid word.
     #[test]
     fn the_tree_holds_the_is12_devices_and_the_connections_and_never_the_unsaid_word() {
         let f = Fake::new(false);
@@ -659,10 +708,10 @@ pub mod tests {
         let bytes = glow::elements(&all);
         let lower = String::from_utf8_lossy(&bytes).to_lowercase();
         assert!(!lower.contains("cbc"), "the unsaid word went out");
-        // modules: anc, timer (sorted, without the left-out one)
+        // The modules: anc, timer (sorted, without the module that is left out).
         let mods: Vec<String> = t.children(&[1, 2]).unwrap().iter().map(|e| e.identifier.clone().unwrap()).collect();
         assert_eq!(mods, ["anc", "timer"]);
-        // timer's objects by IS-12 oid: 2 DeviceManager, 3 ClassManager, 4 /api/timer, then the parameters
+        // The objects of timer by IS-12 oid: 2 DeviceManager, 3 ClassManager, 4 /api/timer, then the parameters.
         let timer = t.children(&[1, 2, 2]).unwrap();
         let ids: Vec<(u32, &str)> = timer.iter().map(|e| (e.number(), e.identifier.as_deref().unwrap())).collect();
         assert_eq!(ids, [(2, "DeviceManager"), (3, "ClassManager"), (4, "timer"), (5, "timer-a-level"), (6, "timer-a-mode"), (7, "timer-a-start")]);
@@ -672,21 +721,22 @@ pub mod tests {
         assert_eq!(mode.enum_map, vec![("UP".to_string(), 0), ("DOWN".to_string(), 1)]);
         assert_eq!(mode.value, Some(Value::Int(1)));
         assert_eq!(timer[5].kind, Kind::Function);
-        // the API block: path, methods, value (scrubbed), Post()
+        // The API block: path, methods, value (scrubbed), Post().
         let ep = t.children(&[1, 2, 2, 4]).unwrap();
         assert_eq!(ep.iter().map(|e| e.identifier.clone().unwrap()).collect::<Vec<_>>(), ["path", "methods", "value", "Post"]);
         assert_eq!(ep[2].value, Some(Value::Str(r#"{"level":1.5,"plugins":["timer"]}"#.into())));
-        // the router matrix: 2 targets, 2 sources, OUT 1 ← source 1
+        // The router matrix: 2 targets, 2 sources, OUT 1 ← source 1.
         let r = t.element(&[1, 3, 1]).unwrap();
         assert_eq!((r.targets.clone(), r.sources.clone()), (Some(vec![1, 2]), Some(vec![1, 2])));
         assert_eq!(r.connections[0], Connection { target: 1, sources: vec![1], operation: None, disposition: Some(0) });
         assert_eq!(t.children(&[1, 3, 2, 2]).unwrap()[1].value, Some(Value::Str("8CH ID".into())));
-        // IS-05: both pages, the left-out one gone
+        // IS-05: both pages, without the receiver that is left out.
         let rx = t.children(&[1, 3, 3]).unwrap();
         assert_eq!(rx.len(), 2);
         assert_eq!(t.children(&[1, 3, 3, 2]).unwrap()[2].value, Some(Value::Bool(true)));
     }
 
+    /// Checks that sets, invokes and connections occur only while CONTROL is on.
     #[test]
     fn writes_only_under_control() {
         let f = Fake::new(false);
@@ -702,7 +752,7 @@ pub mod tests {
         t.invoke(&[1, 2, 2, 7], &[]).unwrap();
         let r = t.invoke(&[1, 2, 2, 4, 5], &[Value::Str(r#"{"go": 1}"#.into())]).unwrap();
         assert_eq!(r, vec![Value::Str(r#"{"ok":true}"#.into())]);
-        // connect source 2 to OUT 2, then take source 1 off OUT 1
+        // Connect source 2 to OUT 2, then remove source 1 from OUT 1.
         let m = t.connect(&[1, 3, 1], &[Connection { target: 2, sources: vec![2], operation: Some(glow::OP_CONNECT), disposition: None }]).unwrap();
         assert_eq!(m[0].connections[1].sources, vec![2]);
         let m = t.connect(&[1, 3, 1], &[Connection { target: 1, sources: vec![1], operation: Some(glow::OP_DISCONNECT), disposition: None }]).unwrap();

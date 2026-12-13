@@ -1,9 +1,12 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The transmitter: an Ember+ provider of the WBS Ember tree on TCP :9000 (WBS_EMBER_PORT). Each consumer its own
-//! thread: GetDirectory answered from the Tap as it is now, Subscribe / Unsubscribe, a parameter set, a matrix
-//! connection changed, a function invoked; keep-alives answered. What a consumer has seen (a directory asked, a
-//! subscription) is watched: read again once a second while it is connected, and only what changed is sent. A
-//! write goes out to every consumer at once.
+//! The transmitter: an Ember+ provider of the WBS Ember tree on TCP :9000 (WBS_EMBER_PORT). Each consumer has its
+//! own thread. The thread answers GetDirectory from the Tap as it is now, Subscribe / Unsubscribe, a parameter set, a
+//! matrix connection change, a function invoked, and the keep-alives. The provider watches what a consumer has seen
+//! (a directory asked, a subscription): it reads it again each 1 s while the consumer is connected, and sends only
+//! what changed. A write goes out to each consumer at once.
+//!
+//! Why a separate file: the TCP side of the transmitter is one job, apart from the tree (tree.rs). lib.rs calls
+//! `bind` and `serve`.
 
 use crate::glow::{self, Element, Item, Kind};
 use crate::s101::{self, Decoder, Msg};
@@ -16,33 +19,41 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+/// The max. number of consumers. Why: each consumer has a thread.
 const MAX_CLIENTS: usize = 32;
+/// The max. number of watched paths of one consumer. Why: each watched path is read again each tick.
 const MAX_WATCHED: usize = 512;
+/// The period of the watch. Why: a change shows on the consumer in max. approx. 1 s.
 const TICK: Duration = Duration::from_secs(1);
-/// Directories read again a tick (round the watched ones in turn)
+/// The directories read again in one tick (the watched directories in turn). Why: a big watch must not load the Tap.
 const PER_TICK: usize = 24;
-/// No reading again while a consumer is still asking (walking): this long after its last request
+/// The time after the last request before the watch reads again. Why: no reads again while a consumer still walks.
 const QUIET: Duration = Duration::from_secs(2);
 
+/// One connected consumer. Why: GET /api/ember lists the consumers, and a write goes to each of them.
 pub struct Client {
     pub peer: String,
     pub since: f64,
+    /// The channel to the consumer's thread (the writes of other consumers).
     pub tx: Sender<Vec<Element>>,
     pub watched: Arc<Mutex<usize>>,
     pub requests: Arc<Mutex<u64>>,
 }
 
+/// Gives the consumers connected now. Why: `serve`, `broadcast` and the status share the list.
 fn clients() -> MutexGuard<'static, Vec<Client>> {
     static C: OnceLock<Mutex<Vec<Client>>> = OnceLock::new();
     C.get_or_init(|| Mutex::new(Vec::new())).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Send `els` to every consumer.
+/// Sends `els` to each consumer. A consumer whose thread ended is removed. Why: each consumer must see a write.
 pub fn broadcast(els: &[Element]) {
     clients().retain(|c| c.tx.send(els.to_vec()).is_ok());
 }
 
-/// Serve the tree of `src` on `listener` (a thread each consumer).
+/// Serves the tree of `src` on `listener`, with a thread for each consumer (max. 32).
+///
+/// Why: the WBS Ember tree must answer many consumers at the same time.
 pub fn serve(listener: TcpListener, src: &'static dyn Source) {
     for s in listener.incoming().flatten() {
         if clients().len() >= MAX_CLIENTS {
@@ -65,6 +76,7 @@ pub fn serve(listener: TcpListener, src: &'static dyn Source) {
     }
 }
 
+/// Sends a Glow payload in S101 frames. Why: each answer and change goes out so.
 fn send(s: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
     for f in s101::ember_frames(payload) {
         s.write_all(&f).map_err(|e| e.to_string())?;
@@ -72,7 +84,9 @@ fn send(s: &mut TcpStream, payload: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// What GetDirectory on `path` answers, and the elements it told of.
+/// Gives what GetDirectory on `path` answers, and the elements that it told of (None: no such path).
+///
+/// Why: the session keeps what it told, so that the watch sends only changes.
 fn directory(t: &Tree, path: &[u32]) -> Option<(Vec<u8>, Vec<Element>)> {
     let kids = t.children(path)?;
     if path.is_empty() {
@@ -87,7 +101,7 @@ fn directory(t: &Tree, path: &[u32]) -> Option<(Vec<u8>, Vec<Element>)> {
     Some((glow::elements(&[me]), told))
 }
 
-/// What a watched path holds now (each element by its path).
+/// Gives what a watched path holds now (the element and its children). Why: the watch compares it with what was sent.
 fn now_at(t: &Tree, path: &[u32]) -> Vec<Element> {
     let mut v = if path.is_empty() { Vec::new() } else { t.element(path).into_iter().collect() };
     if v.first().is_none_or(|e| e.kind == Kind::Node) {
@@ -96,6 +110,9 @@ fn now_at(t: &Tree, path: &[u32]) -> Vec<Element> {
     v
 }
 
+/// Runs one consumer: reads its requests, sends the writes of others, and sends the changes of its watched paths.
+///
+/// Why: each consumer has its own state. A consumer silent for 10 min (keep-alives too) is closed.
 fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>>, watched_n: &Mutex<usize>, requests: &Mutex<u64>) -> Result<(), String> {
     s.set_read_timeout(Some(Duration::from_millis(100))).ok();
     s.set_nodelay(true).ok();
@@ -136,7 +153,7 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
             Err(e) => return Err(e.to_string()),
         }
-        // a write elsewhere: to this consumer too
+        // A write from another consumer goes to this consumer too.
         while let Ok(els) = rx.try_recv() {
             for e in &els {
                 seen.insert(e.path.clone(), e.clone());
@@ -146,7 +163,7 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
         if last_tick.elapsed() >= TICK && !watched.is_empty() && last_request.elapsed() >= QUIET {
             last_tick = Instant::now();
             let mut changed = Vec::new();
-            // the next PER_TICK watched directories after the last one read, round
+            // The next PER_TICK watched directories after the last directory read, in a ring.
             let all: Vec<&Vec<u32>> = watched.iter().collect();
             let from = all.iter().position(|p| **p > cursor).unwrap_or(0);
             let turn: Vec<Vec<u32>> = (0..PER_TICK.min(all.len())).map(|i| all[(from + i) % all.len()].clone()).collect();
@@ -165,13 +182,16 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
                 send(&mut s, &glow::elements(&changed))?;
             }
         }
-        // a consumer silent for ten minutes, keep-alives too, is gone
+        // A consumer that is silent for 10 min (keep-alives too) is gone.
         if last_heard.elapsed() > Duration::from_secs(600) {
             return Err("silent".into());
         }
     }
 }
 
+/// Does the items of one message: GetDirectory, Subscribe, Unsubscribe, Invoke, a set and a connection change.
+///
+/// Why: the session calls it for each message. A refused write sends the element as it still is.
 fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeSet<Vec<u32>>, seen: &mut BTreeMap<Vec<u32>, Element>) -> Result<(), String> {
     for it in items {
         match it {
@@ -186,7 +206,7 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
                         }
                         send(s, &b)?;
                     }
-                    // nothing there: an empty root collection says so
+                    // Nothing there: an empty root collection tells so.
                     None => send(s, &glow::root(Vec::new()))?,
                 }
             }
@@ -228,7 +248,7 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
                     }
                     Some(Err(why)) => {
                         crate::event(format!("refused {}: {why}", dotted(&e.path)));
-                        // as it still is: the consumer shows the value it has
+                        // Send it as it still is, so that the consumer shows the correct value.
                         if let Some(now) = tree.element(&e.path) {
                             send(s, &glow::elements(&[now]))?;
                         }
@@ -242,16 +262,18 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
     Ok(())
 }
 
+/// Gives a path as "1.2.3". Why: the events, the API and the tester show paths so.
 pub fn dotted(p: &[u32]) -> String {
     p.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(".")
 }
 
-/// Bind the port: every interface, or only this machine (`local`).
+/// Binds the port: on each interface, or on this machine only (`local`). Why: a quiet Tap serves only itself.
 pub fn bind(port: u16, local: bool) -> std::io::Result<TcpListener> {
     let a: SocketAddr = if local { ([127, 0, 0, 1], port).into() } else { ([0, 0, 0, 0], port).into() };
     TcpListener::bind(a)
 }
 
+/// Gives each consumer for GET /api/ember: peer, since, watched paths, requests. Why: the face lists them.
 pub fn status() -> J {
     json!(clients()
         .iter()
@@ -259,6 +281,7 @@ pub fn status() -> J {
         .collect::<Vec<_>>())
 }
 
+/// Gives the number of consumers. Why: the devices list shows it.
 pub fn count() -> usize {
     clients().len()
 }

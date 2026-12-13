@@ -1,175 +1,93 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! Ember+, the Tap's (user, 2026-12-12: "an ember+ viewer and tester … I would like to transmit an ember tree that is
-//! all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree").
+//! Ember+ in the Tap: the WBS Ember tree (a provider), an Ember+ viewer and a tester. The XTM shows it as the EMBER+
+//! tab of the Discovery bay.
 //!
-//! Transmitter (provider.rs, tree.rs): the WBS Ember tree, an Ember+ provider on TCP :9000 (WBS_EMBER_PORT): every
-//! Tap module as its NMOS IS-12 device with its objects by oid, the router as a matrix, the NMOS IS-05 receivers'
-//! connections. Writes only while CONTROL is on (off by default). Announced as `_ember._tcp` (Bonjour) while the
-//! install profile announces; else served on this machine only (127.0.0.1).
+//! Why: the user asked for it (user, 2026-12-12: "an ember+ viewer and tester … I would like to transmit an ember tree
+//! that is all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree").
 //!
-//! Receiver (viewer.rs): an Ember+ viewer of any provider (heard on Bonjour, this Tap's, added by hand as host:port):
-//! walks what is opened, sets parameters, changes matrix connections, invokes functions.
+//! Transmitter (provider.rs, tree.rs, tap.rs): the WBS Ember tree, an Ember+ provider on TCP :9000 (WBS_EMBER_PORT).
+//! It holds each Tap module as its NMOS IS-12 device with its objects by oid, the router as a matrix, and the
+//! connections of the NMOS IS-05 receivers. Consumers can write only while CONTROL is on (off by default). The tree
+//! is announced as `_ember._tcp` (Bonjour) while the install profile announces. Else, it is served on this machine
+//! only (127.0.0.1).
 //!
-//! Tester (tester.rs): walks a provider's whole tree on a connection of its own and checks it (framing, decoding,
-//! keep-alives, every directory answered, values against their types and ranges, matrix connections, functions).
+//! Receiver (viewer.rs): an Ember+ viewer of each provider (heard on Bonjour, this Tap's, added by hand as
+//! host:port). It walks what is opened, sets parameters, changes matrix connections and invokes functions.
 //!
-//! GET  /api/ember[?open=<host:port>&expand=<path>,<path>…]
-//!                 {transmit, receive: {providers, manual, open}, test, events}
-//! POST /api/ember {"control": bool} | {"advertise": bool} | {"add": "host:port"} | {"remove": "host:port"}
-//!                 | {"test": "host:port"}
-//!                 | {"set": {addr, path: "1.2.3", value}} | {"connect": {addr, path, target, sources: [..], operation}}
-//!                 | {"invoke": {addr, path, arguments: [..]}}
-//! Saved in ember.json beside the log.
+//! Tester (tester.rs): walks the whole tree of a provider on a connection of its own and checks it (framing,
+//! decoding, keep-alives, each directory answered, values against their types and ranges, matrix connections,
+//! functions).
+//!
+//! This file holds the port, the start, the devices list and the API. Other files:
+//! - store.rs: the shared state, ember.json and the events.
+//! - bonjour.rs: the announcement and the finder.
+//! - provider.rs, tree.rs, tap.rs: the transmitter.
+//! - viewer.rs, tester.rs, conn.rs: the receiver and the tester.
+//! - glow.rs, s101.rs, ber.rs: the Ember+ wire format.
+//! - plugin.rs: the plugin that connects the crate to the Tap host.
+//!
+//! API:
+//! - GET  /api/ember[?open=<host:port>&expand=<path>,<path>…]: {transmit, receive: {providers, manual, open}, test, events}
+//! - POST /api/ember: {"control": bool} | {"advertise": bool} | {"add": "host:port"} | {"remove": "host:port"}
+//!   | {"test": "host:port"} | {"set": {addr, path: "1.2.3", value}}
+//!   | {"connect": {addr, path, target, sources: [..], operation}} | {"invoke": {addr, path, arguments: [..]}}
+//!
+//! The Tap keeps the settings in ember.json beside the log.
 
 pub mod ber;
+mod bonjour;
 pub mod conn;
 pub mod glow;
 pub mod plugin;
 pub mod provider;
 pub mod s101;
+mod store;
 pub mod tap;
 pub mod tester;
 pub mod tree;
 pub mod viewer;
 pub use plugin::plug;
+pub(crate) use store::{event, state};
 
 #[cfg(test)]
 mod wire_tests;
 
+use bonjour::{announce, heard, ANNOUNCED};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
-use wbs_common::now_f64;
+use std::sync::OnceLock;
+use store::save;
 
-const EVENTS: usize = 100;
+/// The Bonjour service type of Ember+. Why: the announcement and the finder use it.
 pub const SERVICE: &str = "_ember._tcp.local.";
 
+/// Gives the TCP port of the WBS Ember tree: WBS_EMBER_PORT, else 9000. Why: 9000 is the usual Ember+ port.
 pub fn port() -> u16 {
     std::env::var("WBS_EMBER_PORT").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(9000)
 }
 
-/// Announce nothing, and serve this machine only: the install profile announces nothing, or a dry run
-/// (WBS_EMBER_LIVE=1 announces anyway).
+/// True when the tree must not be announced and must serve this machine only: the install profile announces nothing,
+/// or a dry run (WBS_EMBER_LIVE=1 announces all the same).
+///
+/// Why: a Tap that must stay quiet on the network must not open a provider to it.
 pub fn quiet() -> bool {
     !wbs_common::profile::announce_with(Some("WBS_EMBER_LIVE"))
 }
 
-pub(crate) struct State {
-    pub control: bool,
-    pub advertise: bool,
-    pub manual: Vec<String>,
-    pub events: VecDeque<(f64, String)>,
-}
+// ---- serving ----
 
-fn save_path() -> std::path::PathBuf {
-    std::env::var("WBS_EMBER_FILE").map(Into::into).unwrap_or_else(|_| wbs_log::log_path().with_file_name("ember.json"))
-}
-
-pub(crate) fn state() -> MutexGuard<'static, State> {
-    static S: OnceLock<Mutex<State>> = OnceLock::new();
-    S.get_or_init(|| {
-        let v: Value = std::fs::read_to_string(save_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
-        Mutex::new(State {
-            control: v["control"].as_bool().unwrap_or(false),
-            advertise: v["advertise"].as_bool().unwrap_or(true),
-            manual: v["manual"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
-            events: VecDeque::new(),
-        })
-    })
-    .lock()
-    .unwrap_or_else(|e| e.into_inner())
-}
-
-fn save(st: &State) {
-    let v = json!({"control": st.control, "advertise": st.advertise, "manual": st.manual});
-    if let Err(e) = std::fs::write(save_path(), serde_json::to_string_pretty(&v).unwrap_or_default()) {
-        wbs_log::warn("EMBER", &format!("save {}: {e}", save_path().display()));
-    }
-}
-
-pub(crate) fn event(msg: String) {
-    wbs_log::info("EMBER", &msg);
-    let mut st = state();
-    st.events.push_back((now_f64(), msg));
-    while st.events.len() > EVENTS {
-        st.events.pop_front();
-    }
-}
-
-// ---- serving and Bonjour ----
-
+/// The port and "this machine only" of the served tree, set once at the start (None: not served).
+///
+/// Why: the provider binds once. The API, Bonjour and the devices list read what it got.
 static SERVING: OnceLock<Option<(u16, bool)>> = OnceLock::new();
 
-/// (port, this machine only) while the tree is served.
+/// Gives (port, this machine only) while the tree is served. Why: the API, Bonjour and the devices list need it.
 pub fn serving() -> Option<(u16, bool)> {
     SERVING.get().copied().flatten()
 }
 
-fn mdns() -> Option<&'static mdns_sd::ServiceDaemon> {
-    static D: OnceLock<Option<mdns_sd::ServiceDaemon>> = OnceLock::new();
-    D.get_or_init(|| match mdns_sd::ServiceDaemon::new() {
-        Ok(d) => Some(d),
-        Err(e) => {
-            wbs_log::warn("EMBER", &format!("Bonjour off: {e}"));
-            None
-        }
-    })
-    .as_ref()
-}
-
-static ANNOUNCED: Mutex<Option<String>> = Mutex::new(None);
-
-/// Providers heard on Bonjour: full name → (host:port, name).
-fn heard() -> MutexGuard<'static, BTreeMap<String, (String, String)>> {
-    static H: OnceLock<Mutex<BTreeMap<String, (String, String)>>> = OnceLock::new();
-    H.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn announce() {
-    let want = state().advertise && !quiet() && serving().is_some_and(|(_, local)| !local);
-    let mut a = ANNOUNCED.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(d) = mdns() else { return };
-    if want && a.is_none() {
-        let name = format!("WBS Ember tree {}", wbs_sdp::host_name());
-        let props = [("dtd", "glow"), ("tree", "WBS Ember tree")];
-        if let Ok(info) = mdns_sd::ServiceInfo::new(SERVICE, &name, &wbs_sdp::mdns_host(), wbs_net::host_v4().to_string(), port(), &props[..]) {
-            let full = info.get_fullname().to_string();
-            if d.register(info).is_ok() {
-                *a = Some(full);
-            }
-        }
-    } else if !want {
-        if let Some(full) = a.take() {
-            if let Ok(rx) = d.unregister(&full) {
-                let _ = rx.recv_timeout(Duration::from_millis(500));
-            }
-        }
-    }
-}
-
-fn browse() {
-    let Some(d) = mdns() else { return };
-    let Ok(rx) = d.browse(SERVICE) else { return };
-    while let Ok(ev) = rx.recv() {
-        match ev {
-            mdns_sd::ServiceEvent::ServiceResolved(info) => {
-                let addrs = info.get_addresses_v4();
-                let Some(ip) = addrs.iter().find(|a| !a.is_loopback()).or(addrs.iter().next()) else { continue };
-                let full = info.get_fullname().to_string();
-                let name = full.split("._").next().unwrap_or(&full).replace("\\032", " ");
-                if tree::clean(&name) {
-                    heard().insert(full, (format!("{ip}:{}", info.get_port()), name));
-                }
-            }
-            mdns_sd::ServiceEvent::ServiceRemoved(_, full) => {
-                heard().remove(&full);
-            }
-            _ => {}
-        }
-    }
-}
-
+/// Binds and serves the WBS Ember tree, announces it, and starts the Bonjour finder.
+///
+/// Why: the host calls it once. When the port is taken, the tree is off, and the log says why.
 pub fn start() {
     let p = port();
     let local = quiet();
@@ -186,12 +104,14 @@ pub fn start() {
     };
     let _ = SERVING.set(served);
     announce();
-    std::thread::Builder::new().name("ember-find".into()).spawn(browse).ok();
+    std::thread::Builder::new().name("ember-find".into()).spawn(bonjour::browse).ok();
 }
 
 // ---- the API ----
 
-/// IS-12-style devices for GET /api/plugins: the provider and the viewer. Counters only.
+/// Gives the devices for GET /api/plugins: the provider and the viewer, with counters only.
+///
+/// Why: the devices list and NMOS show the provider and the viewer, as for each Tap plugin.
 pub fn devices() -> Vec<wbs_plugin::Device> {
     let (control, advertise) = {
         let st = state();
@@ -220,7 +140,9 @@ pub fn devices() -> Vec<wbs_plugin::Device> {
     ]
 }
 
-/// The providers to pick from: this Tap's, those heard, those added by hand.
+/// Gives the providers to pick from: this Tap's, the providers heard on Bonjour, and the providers added by hand.
+///
+/// Why: the viewer and the tester need a list. This Tap's provider is not listed twice.
 fn providers() -> Vec<Value> {
     let mut v = Vec::new();
     if let Some((p, _)) = serving() {
@@ -238,7 +160,9 @@ fn providers() -> Vec<Value> {
     v
 }
 
-/// GET /api/ember
+/// Gives the reply of GET /api/ember. With `open=`, the viewer opens that provider and walks the `expand` paths.
+///
+/// Why: the face polls it while it shows. The poll keeps the viewer's connection open.
 pub fn status(query: &str) -> Value {
     let open = wbs_plugin::reply::qs_first(query, "open").filter(|a| !a.trim().is_empty());
     let expand: Vec<Vec<u32>> = wbs_plugin::reply::qs_first(query, "expand")
@@ -264,6 +188,7 @@ pub fn status(query: &str) -> Value {
     })
 }
 
+/// Reads the `path` of a POST: "1.2.3" or [1, 2, 3]. Why: set, connect and invoke take either form.
 fn path_of(o: &Map<String, Value>) -> Result<Vec<u32>, String> {
     let p = o.get("path").ok_or("needs path")?;
     match p {
@@ -273,11 +198,13 @@ fn path_of(o: &Map<String, Value>) -> Result<Vec<u32>, String> {
     }
 }
 
-/// POST /api/ember
+/// Applies POST /api/ember: control, advertise, add, remove, test, set, connect or invoke. The reply is the GET reply.
+///
+/// Why: the face's keys send their changes here. Errors: a field that is not correct, or no provider open.
 pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
     let b = |k: &str| body.get(k).and_then(|v| v.as_bool());
     let obj = |k: &str| body.get(k).and_then(|v| v.as_object());
-    // a write through the viewer goes to the provider it has open (the address must be that one)
+    // A write through the viewer goes to the provider that it has open (the address must be that provider).
     let opened = |o: &Map<String, Value>| -> Result<(), String> {
         if let Some(a) = o.get("addr").and_then(|v| v.as_str()) {
             viewer::want(a, &[]);
@@ -340,6 +267,7 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    /// Checks the two devices, and that no label has the unsaid word.
     #[test]
     fn devices_provider_and_viewer() {
         let d = super::devices();

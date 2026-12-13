@@ -1,25 +1,40 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! S101, the framing Ember+ runs over TCP: BOF 0xFE … CRC-16 … EOF 0xFF, bytes ≥ 0xF8 escaped as 0xFD, x ^ 0x20.
-//! A frame: slot, message type (0x0E EmBER), command (0x00 EmBER packet, 0x01 keep-alive request, 0x02 response),
-//! version 1; an EmBER packet then carries flags (first 0x80, last 0x40, empty 0x20), the DTD (1 = Glow), the app
-//! bytes (the Glow DTD version) and its slice of the BER payload. A long payload goes in several packets.
+//! S101, the framing of Ember+ over TCP: BOF 0xFE … CRC-16 … EOF 0xFF. Each byte ≥ 0xF8 is escaped as 0xFD, x ^ 0x20.
+//! A frame has: slot, message type (0x0E EmBER), command (0x00 EmBER packet, 0x01 keep-alive request, 0x02 response),
+//! version 1. An EmBER packet then has the flags (first 0x80, last 0x40, empty 0x20), the DTD (1 = Glow), the app
+//! bytes (the Glow DTD version) and its part of the BER payload. A long payload goes in several packets.
+//!
+//! Why a separate file: the framing is one job, below Glow. provider.rs and conn.rs use it.
 
+// The S101 bytes, message type, commands, flags and DTD.
+/// The begin-of-frame byte.
 pub const BOF: u8 = 0xFE;
+/// The end-of-frame byte.
 pub const EOF: u8 = 0xFF;
+/// The escape byte.
 pub const CE: u8 = 0xFD;
+/// The message type EmBER.
 pub const MSG_EMBER: u8 = 0x0E;
+/// The command: an EmBER packet.
 pub const CMD_EMBER: u8 = 0x00;
+/// The command: a keep-alive request.
 pub const CMD_KEEPALIVE_REQ: u8 = 0x01;
+/// The command: a keep-alive response.
 pub const CMD_KEEPALIVE_RESP: u8 = 0x02;
+/// The flag of the first packet of a message.
 pub const FLAG_FIRST: u8 = 0x80;
+/// The flag of the last packet of a message.
 pub const FLAG_LAST: u8 = 0x40;
+/// The flag of an empty packet.
 pub const FLAG_EMPTY: u8 = 0x20;
+/// The DTD number of Glow.
 pub const DTD_GLOW: u8 = 0x01;
-/// Glow DTD 2.50 (minor, major), as the app bytes say it.
+/// Glow DTD 2.50 (minor, major), as the app bytes give it. Why: a consumer checks the DTD version.
 pub const GLOW_VERSION: [u8; 2] = [0x32, 0x02];
-/// Payload bytes per packet.
+/// The payload bytes in one packet. Why: a long payload goes in several packets.
 pub const PACKET: usize = 1024;
 
+/// Gives the CRC-16 (CCITT, reflected, inverted) of a frame body. Why: S101 checks each frame with it.
 pub fn crc16(bytes: &[u8]) -> u16 {
     let mut crc: u16 = 0xFFFF;
     for b in bytes {
@@ -31,7 +46,7 @@ pub fn crc16(bytes: &[u8]) -> u16 {
     !crc
 }
 
-/// One frame around `body` (slot … payload, unescaped).
+/// Gives one frame around `body` (slot … payload, not escaped). Why: each message and keep-alive goes in a frame.
 pub fn frame(body: &[u8]) -> Vec<u8> {
     let crc = crc16(body).to_le_bytes();
     let mut out = Vec::with_capacity(body.len() + 8);
@@ -48,15 +63,17 @@ pub fn frame(body: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Gives a keep-alive request frame. Why: a consumer checks that the provider is there.
 pub fn keepalive_request() -> Vec<u8> {
     frame(&[0, MSG_EMBER, CMD_KEEPALIVE_REQ, 1])
 }
 
+/// Gives a keep-alive response frame. Why: each side answers the other's request.
 pub fn keepalive_response() -> Vec<u8> {
     frame(&[0, MSG_EMBER, CMD_KEEPALIVE_RESP, 1])
 }
 
-/// A Glow payload as frames: one packet, or first … last.
+/// Gives a Glow payload as frames: one packet, or first … last. Why: each Glow message goes out so.
 pub fn ember_frames(payload: &[u8]) -> Vec<Vec<u8>> {
     let chunks: Vec<&[u8]> = if payload.is_empty() { vec![&[][..]] } else { payload.chunks(PACKET).collect() };
     let n = chunks.len();
@@ -82,16 +99,18 @@ pub fn ember_frames(payload: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// What came off the wire.
+/// A message read from the wire. Why: the consumer and the provider act on each kind.
 #[derive(Debug, PartialEq)]
 pub enum Msg {
-    /// a whole Glow payload (its packets joined)
+    /// A whole Glow payload (its packets joined).
     Ember(Vec<u8>),
     KeepaliveRequest,
     KeepaliveResponse,
 }
 
-/// Turns a byte stream into messages; counts what was wrong with it (for the tester).
+/// Turns a byte stream into messages, and counts the errors in it.
+///
+/// Why: TCP gives bytes in any parts. The tester reports the counts.
 #[derive(Default)]
 pub struct Decoder {
     frame: Vec<u8>,
@@ -105,6 +124,7 @@ pub struct Decoder {
 }
 
 impl Decoder {
+    /// Reads more bytes and gives each message that they complete. Why: a read can end in a frame.
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Msg> {
         let mut out = Vec::new();
         for &b in bytes {
@@ -137,6 +157,7 @@ impl Decoder {
         out
     }
 
+    /// Checks one frame (length, CRC, type) and gives its message, or joins a packet. Why: `push` calls it at EOF.
     fn one(&mut self, f: &[u8]) -> Option<Msg> {
         self.frames += 1;
         if f.len() < 6 {
@@ -184,6 +205,7 @@ impl Decoder {
 mod tests {
     use super::*;
 
+    /// Checks the escape, a 3-packet message read in parts, a keep-alive and a CRC error.
     #[test]
     fn frames_escape_and_check() {
         let payload: Vec<u8> = (0..3000u32).map(|i| (i % 256) as u8).collect();
@@ -195,7 +217,7 @@ mod tests {
         let mut d = Decoder::default();
         let mut got = Vec::new();
         for f in &frames {
-            // split anywhere: a stream
+            // Split anywhere, as a stream does.
             for part in f.chunks(7) {
                 got.extend(d.push(part));
             }
