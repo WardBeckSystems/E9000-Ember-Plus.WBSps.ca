@@ -128,8 +128,9 @@ moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the 
 | `web/ember.css` | The face's styles |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 
-The crate depends on `wbs-is12`. This is a written exception (MIRRORS in the Tap's `host/tests/modular.rs`): Ember+
-mirrors the IS-12 device tree, and adds no state of its own to it.
+Ember+ mirrors the IS-12 device tree, and adds no state of its own to it. It reads the tree from the library
+`wbs-nmos-model` (the Tap's `utils/nmos-model`), the same one that the IS-12 plugin serves. It does not depend on the
+IS-12 plugin (the Tap's `host/tests/modular.rs`: a plugin depends only on libraries).
 
 The BER, S101 and Glow code is written here, in Rust. A root GetDirectory reply recorded from another provider
 ([LikeDotAudio/APK.plugin.protocol.EMBER](https://github.com/LikeDotAudio/APK.plugin.protocol.EMBER), MIT) is a test

@@ -7,7 +7,7 @@
 //!   1           WBS Ember tree
 //!   1.1         identity          product, host, version, port, control (writes allowed)
 //!   1.2         NMOS-IS-12        one node per IS-12 device (a Tap module, sorted by name), and under it its
-//!                                 MS-05-02 objects by oid, the same oids its IS-12 control has (wbs_is12::model):
+//!                                 MS-05-02 objects by oid, the same oids its IS-12 control has (wbs_nmos_model::model):
 //!     1.2.m.2   DeviceManager     module, uuid, serial, version, href (its IS-12 control)
 //!     1.2.m.3   ClassManager      the control classes it uses
 //!     1.2.m.o   an API block      (WbsApiEndpoint) path, methods, value (GET, when asked), lastResult, Post()
@@ -29,7 +29,7 @@ use crate::glow::{self, Connection, Element, Kind, Value};
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use wbs_is12::model::{self as is12, Device as Is12Device, Kind as ObjKind};
+use wbs_nmos_model::model::{self as is12, Device as Is12Device, Kind as ObjKind};
 use wbs_plugin::params::{Kind as PKind, Param};
 
 /// The name of the tree. Why: the user asked for it (user, 2026-12-12: "just call it WBS Ember tree").

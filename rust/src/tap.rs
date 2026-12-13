@@ -3,8 +3,8 @@
 //! IS-12 builds its devices), and its routes through the plugin API.
 //!
 //! Why a separate file: the connection to the live Tap is one job, apart from the tree (tree.rs). The tests use a fake
-//! source in its place. lib.rs gives `TapSource` to the provider. It is the only file that reads IS-12 (the MIRRORS
-//! exception in host/tests/modular.rs).
+//! source in its place. lib.rs gives `TapSource` to the provider. The devices' ids and hrefs come from the library
+//! wbs-nmos-model, the same as IS-12 gives them (not from the IS-12 plugin: Ward-Beck-Audio-Tap #19).
 
 use crate::tree::{Module, Source};
 use serde_json::{json, Value as J};
@@ -46,10 +46,10 @@ fn modules() -> Vec<Module> {
             let name = p.name();
             Module {
                 name: name.to_string(),
-                uuid: wbs_is12::server::uuid(&format!("wbs-is12-device:{host}:{name}")),
+                uuid: wbs_nmos_model::device_id(&host, name),
                 serial: format!("{host}-{name}"),
                 version: env!("CARGO_PKG_VERSION").into(),
-                href: wbs_is12::server::href(name),
+                href: wbs_nmos_model::href(name),
                 endpoints: p.endpoints().into_iter().map(|e| (e.path, e.get, e.post)).collect(),
                 params: params.iter().filter(|e| e.param.module == name).map(|e| e.param.clone()).collect(),
             }

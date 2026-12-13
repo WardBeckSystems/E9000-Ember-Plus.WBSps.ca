@@ -18,7 +18,8 @@ wbs-log.workspace = true
 wbs-net.workspace = true
 wbs-plugin.workspace = true
 wbs-sdp.workspace = true
-wbs-is12.workspace = true
+# the IS-12 device model: a library, not the plugin (Ward-Beck-Audio-Tap #19)
+wbs-nmos-model.workspace = true
 
 [build-dependencies]
 wbs-plugin-build.workspace = true
