@@ -17,9 +17,10 @@
 
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
+import { tapBase } from '../../src/core/tap-base';
 
 /** The address of the Tap. Why: the Tap runs Ember+ and its API. */
-const DAEMON = 'http://localhost:8467';
+const DAEMON = tapBase();
 /** The poll period, in ms. Why: the viewer shows changes in approx. 1 s, and the poll keeps the provider open. */
 const POLL_MS = 1000;
 /** The names of the Glow parameter types, by number. Why: the fields show the type by name. */
