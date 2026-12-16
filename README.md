@@ -26,7 +26,7 @@ this machine only (127.0.0.1). The provider builds the tree from the Tap as it i
 | `1.3` | node `connections` | |
 | `1.3.1` | matrix `router` | nToN: targets = the router's 44 destinations (RTR 1-12, INS CH 1-24, INS SG 1-8), sources = the MXL flows, connections = the routes |
 | `1.3.2` | node `names` | the matrix's labels: `1` targets, `2` sources |
-| `1.3.3` | node `IS-05` | one node for each NMOS receiver (the IS-05 rack's list): id, sender, active, transport, node, device |
+| `1.3.3` | node `IS-05` | one node for each NMOS receiver (the IS-05 bucket's list): id, sender, active, transport, node, device |
 
 - The oids are the oids that the module's own IS-12 control gives its objects (`wbs_is12::model`). Thus the same
   object has the same number in both.
@@ -139,7 +139,7 @@ vector in `rust/tests/fixtures/`.
 Where it is mounted:
 
 - Tap: `modules/Ember-Plus.WBSps.ca` (`rust/` is a workspace member; the host calls `wbs_ember::plug()`).
-- XTM: `Ember-Plus.WBSps.ca/`. `EmberView` mounts in `src/views/discovery-view.ts` (rack page "EMBER+").
+- XTM: `Ember-Plus.WBSps.ca/`. `EmberView` mounts in `src/views/discovery-view.ts` (bucket page "EMBER+").
   `css/xtm.css` imports `web/ember.css`.
 
 ## Licence
