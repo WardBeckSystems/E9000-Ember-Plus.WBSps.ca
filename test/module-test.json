@@ -1,6 +1,6 @@
 {
   "views": [
-    {"view": "discovery", "page": {".em-node": 1, ".em-viewer": 1, ".em-test": 1}, "text": ["E9000"]}
+    {"view": "discovery", "tab": "EMBER+", "minModules": 3, "models": ["E9000"], "page": {".em-node": 1, ".em-viewer": 1, ".em-test": 1}}
   ],
   "rust": {"crates": ["wbs-ember"]},
   "api": [

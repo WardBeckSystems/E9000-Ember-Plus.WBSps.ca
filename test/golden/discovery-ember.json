@@ -1,0 +1,23 @@
+{
+  "view": "discovery-ember",
+  "modules": [
+    {
+      "model": "E9000",
+      "keys": 4,
+      "lit": [],
+      "dm": []
+    },
+    {
+      "model": "E9000",
+      "keys": 0,
+      "lit": [],
+      "dm": []
+    },
+    {
+      "model": "E9000",
+      "keys": 0,
+      "lit": [],
+      "dm": []
+    }
+  ]
+}
