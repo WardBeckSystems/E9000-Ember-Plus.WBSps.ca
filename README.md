@@ -48,7 +48,7 @@ Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Bec
 
 **E9000 Ember+ Node**
 
-1. PUSH ADVERTISE to announce the tree.
+1. PUSH ADVERTISE until it lights: controllers see it.
 2. PUSH CONTROL to let others set values.
 3. TYPE a provider address in the box.
 4. PUSH ADD to open it.

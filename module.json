@@ -12,7 +12,7 @@
       "engine": { "plugin": "ember", "device": "provider" },
       "io": { "in": "data", "out": "data" },
       "guide": [
-        "PUSH ADVERTISE to announce the tree.",
+        "PUSH ADVERTISE until it lights: controllers see it.",
         "PUSH CONTROL to let others set values.",
         "TYPE a provider address in the box.",
         "PUSH ADD to open it.",
