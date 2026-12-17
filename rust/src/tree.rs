@@ -51,8 +51,8 @@ pub fn clean(s: &str) -> bool {
 pub fn scrub(v: J) -> J {
     match v {
         J::String(s) if !clean(&s) => J::Null,
-        J::Array(a) => J::Array(a.into_iter().filter(|x| !x.as_str().is_some_and(|s| !clean(s))).map(scrub).collect()),
-        J::Object(m) => J::Object(m.into_iter().filter(|(k, x)| clean(k) && !x.as_str().is_some_and(|s| !clean(s))).map(|(k, x)| (k, scrub(x))).collect()),
+        J::Array(a) => J::Array(a.into_iter().filter(|x| x.as_str().is_none_or(clean)).map(scrub).collect()),
+        J::Object(m) => J::Object(m.into_iter().filter(|(k, x)| clean(k) && x.as_str().is_none_or(clean)).map(|(k, x)| (k, scrub(x))).collect()),
         other => other,
     }
 }

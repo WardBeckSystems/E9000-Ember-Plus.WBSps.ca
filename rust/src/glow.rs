@@ -468,6 +468,8 @@ pub fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8> {
 // ---- reading ----
 
 /// One item that a Glow message held. Why: the provider and the consumer act on each kind.
+// An Element is 576 bytes, the others 65: a message holds a few items, read and dropped at once, so no box.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
     Element(Element),

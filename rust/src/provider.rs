@@ -234,8 +234,8 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
             }
             Item::Command { .. } => {}
             Item::Element(e) => {
-                let wrote = if e.kind == Kind::Parameter && e.value.is_some() {
-                    Some(tree.set(&e.path, e.value.as_ref().unwrap()))
+                let wrote = if let (Kind::Parameter, Some(v)) = (e.kind, &e.value) {
+                    Some(tree.set(&e.path, v))
                 } else if e.kind == Kind::Matrix && !e.connections.is_empty() {
                     Some(tree.connect(&e.path, &e.connections))
                 } else {
