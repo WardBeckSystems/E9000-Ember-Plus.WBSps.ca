@@ -1,5 +1,14 @@
 # E9000 Ember+: the WBS Ember tree, an Ember+ viewer and a tester
 
+<!-- made:top -->
+| Module | What it does | Live module | Archive document | Core code |
+|---|---|---|---|---|
+| **E9000 Ember+ Node** | SERVES THE WBS EMBER TREE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Providers** | THE EMBER+ PROVIDERS TO OPEN | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Viewer** | THE TREE OF ONE PROVIDER, LIVE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Test** | CHECKS THE WHOLE TREE OF A PROVIDER | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
+<!-- /made:top -->
+
 Ember-Plus.WBSps.ca holds the **Ember+** module of the Ward-Beck Audio Tap: its face (`web/`) and its Tap plugin
 (`rust/`, crate `wbs-ember`).
 
@@ -9,11 +18,449 @@ Ember-Plus.WBSps.ca holds the **Ember+** module of the Ward-Beck Audio Tap: its 
 - The user asked for it (user, 2026-12-12: "an ember+ viewer and tester … I would like to transmit an ember tree that
   is all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree").
 
+## Front
+
+<!-- made:front -->
+<img src="docs/front.png" alt="The front of the E9000 Ember+ Node" height="420">
+<img src="docs/front-e9000-ember-providers.png" alt="The front of the E9000 Ember+ Providers" height="420">
+<img src="docs/front-e9000-ember-viewer.png" alt="The front of the E9000 Ember+ Viewer" height="420">
+<img src="docs/front-e9000-ember-test.png" alt="The front of the E9000 Ember+ Test" height="420">
+<!-- /made:front -->
+
+## In its bucket
+
+<!-- made:bucket -->
+<img src="docs/bucket.png" alt="The whole bucket: DISCOVERY in the XTM" width="100%">
+<!-- /made:bucket -->
+
+## Its board
+
+<!-- made:board -->
+Hold the model number E9000 for 0.6 s: the board opens.
+
+<img src="docs/pcb.png" alt="The board: IN, GUIDE, CIRCUIT, SETTINGS, OUT" width="100%">
+<!-- /made:board -->
+
 ## How to use
+
+<!-- made:use -->
+Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
+
+**E9000 Ember+ Node**
+
+1. PUSH ADVERTISE to announce the tree.
+2. PUSH CONTROL to let others set values.
+3. TYPE a provider address in the box.
+4. PUSH ADD to open it.
+5. WATCH the port. The count shows who reads.
+
+**E9000 Ember+ Providers**
+
+1. PICK a provider in the list.
+2. PUSH × to forget one you added.
+3. WATCH its key light. The tree opens beside.
+
+**E9000 Ember+ Viewer**
+
+1. PICK a provider in the list beside it.
+2. PICK a node to open it.
+3. PICK a parameter to see its fields.
+4. PUSH its value to edit it.
+5. TYPE the new value, then Enter.
+6. WATCH the new value in the tree.
+
+**E9000 Ember+ Test**
+
+1. PICK a provider in the list.
+2. PUSH TEST on the first module.
+3. WATCH the lamps. Green is pass, red fail.
+<!-- /made:use -->
 
 The tab has four modules. EMBER+ NODE serves this Tap's tree to other equipment. EMBER+ PROVIDERS lists the trees that
 you can open. EMBER+ VIEWER shows the open tree. EMBER+ TEST checks it. To look at a tree, start at EMBER+ PROVIDERS:
 click a provider, then open its nodes in the viewer. Other equipment can only read until you push CONTROL.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| CONTROL (EMBER+ NODE) | Consumers can set, connect and invoke (off: read only). Lit in a warning colour while on. |
+| ADVERTISE | Announces the WBS Ember tree on Bonjour (`_ember._tcp`) |
+| TEST | Tests the open provider (or this Tap's tree) |
+| The screen | `LOCAL`, `ON BONJOUR` or `SERVED`, the port and the number of consumers, or `PORT TAKEN`, `NO TAP` |
+| The form | `host:port` and **Add**: adds a provider and opens it |
+| EMBER+ PROVIDERS | One row for each provider. Click to open it in the viewer (lit while open). × forgets a provider added by hand. |
+| EMBER+ VIEWER | The tree: click a node to open or close it, click an element to see its fields. Click the value of a read/write parameter to set it (Enter sends, Escape stops). INVOKE runs a function. A matrix shows its crosspoints (or a list and a CONNECT bar when it is too big). |
+| EMBER+ TEST | The verdict, then one lamp for each check, with its detail |
+
+## Ins and outs
+
+<!-- made:io -->
+In: data only, no audio; out: data only, no audio.
+<!-- /made:io -->
+
+## API
+
+<!-- made:api -->
+The Tap answers on `http://localhost:8467`. The answers below are from a Tap with no settings, cut where "…" stands. Send a body with `curl -s localhost:8467/<route> -d '<body>'`.
+
+**`GET /api/ember`**
+
+```json
+{
+  "transmit": {
+    "tree": "WBS Ember tree",
+    "port": 9000,
+    "local_only": true,
+    "control": false,
+    "advertise": true,
+    "announced": false,
+    "consumers": []
+  },
+  "receive": { "providers": [{ "…": "3 keys" }], "manual": [], "open": null },
+  "test": null,
+  "events": [],
+  "announce": false
+}
+```
+
+**`POST /api/ember`**. The answer is the new state, as `GET` gives it.
+
+```jsonc
+{"control":true}
+{"add":"192.0.2.10:9000"}
+{"remove":"192.0.2.10:9000"}
+```
+<!-- /made:api -->
+
+On the Tap, `localhost:8467`:
+
+```
+GET  /api/ember[?open=<host:port>&expand=<path>,<path>…]
+                 {transmit, receive: {providers, manual, open}, test, events}
+POST /api/ember  {"control": bool} | {"advertise": bool} | {"add": "host:port"} | {"remove": "host:port"}
+                 | {"test": "host:port"}
+                 | {"set": {addr, path: "1.2.3", value}}
+                 | {"connect": {addr, path, target, sources: [..], operation: "absolute"|"connect"|"disconnect"}}
+                 | {"invoke": {addr, path, arguments: [..]}}
+```
+
+| Field | Contents |
+|---|---|
+| `transmit` | `tree`, `port`, `local_only`, `control`, `advertise`, `announced`, `consumers[]` (`peer`, `since`, `watched`, `requests`) |
+| `receive` | `providers[]` (`addr`, `name`, `mine` / `heard` / `manual`), `manual`, `open` (`addr`, `state`, `error`, `elements`, `known`, `results`, `stats`) |
+| `test` | `addr`, `running`, `started`, `took_ms`, `verdict`, `elements`, `checks[]` (`name`, `grade`, `detail`) |
+| `events[]` | `t`, `msg` (max. 100) |
+| `announce` | The install profile announces |
+
+The reply to a `POST` is the `GET` reply. The Tap keeps the settings in `ember.json` beside its log (`WBS_EMBER_FILE`
+moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the profile.
+
+## Hooks and handles
+
+<!-- made:hooks -->
+### DSP and engine
+
+Crate [`wbs-ember`](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src)
+
+<details>
+<summary>186 public items</summary>
+
+| Public item | What it does |
+|---|---|
+| `const UNIVERSAL: u8 = 0` (`ber`) | The tag class universal. |
+| `const APPLICATION: u8 = 1` (`ber`) | The tag class application. |
+| `const CONTEXT: u8 = 2` (`ber`) | The tag class context. |
+| `const BOOLEAN: u32 = 1` (`ber`) | The UNIVERSAL tag number of boolean. |
+| `const INTEGER: u32 = 2` (`ber`) | The UNIVERSAL tag number of integer. |
+| `const OCTET_STRING: u32 = 4` (`ber`) | The UNIVERSAL tag number of octet string. |
+| `const NULL: u32 = 5` (`ber`) | The UNIVERSAL tag number of null. |
+| `const REAL: u32 = 9` (`ber`) | The UNIVERSAL tag number of real. |
+| `const UTF8: u32 = 12` (`ber`) | The UNIVERSAL tag number of UTF8String. |
+| `const RELATIVE_OID: u32 = 13` (`ber`) | The UNIVERSAL tag number of relative oid. |
+| `const SEQUENCE: u32 = 16` (`ber`) | The UNIVERSAL tag number of sequence. |
+| `const SET: u32 = 17` (`ber`) | The UNIVERSAL tag number of set. |
+| `struct Tlv` (`ber`) | One TLV: its tag (class, number), and bytes or children. |
+| `enum Val` (`ber`) | The value of a TLV: primitive bytes or constructed children. |
+| `fn prim(class: u8, tag: u32, bytes: Vec<u8>) -> Tlv` (`ber`, `Tlv`) | Gives a primitive TLV. |
+| `fn cons(class: u8, tag: u32, kids: Vec<Tlv>) -> Tlv` (`ber`, `Tlv`) | Gives a constructed TLV. |
+| `fn ctx(n: u32, inner: Tlv) -> Tlv` (`ber`, `Tlv`) | Gives [n] EXPLICIT around one value. |
+| `fn app(n: u32, kids: Vec<Tlv>) -> Tlv` (`ber`, `Tlv`) | Gives an APPLICATION container. |
+| `fn seq(kids: Vec<Tlv>) -> Tlv` (`ber`, `Tlv`) | Gives a SEQUENCE. |
+| `fn set(kids: Vec<Tlv>) -> Tlv` (`ber`, `Tlv`) | Gives a SET. |
+| `fn int(v: i64) -> Tlv` (`ber`, `Tlv`) | Gives an INTEGER. |
+| `fn real(v: f64) -> Tlv` (`ber`, `Tlv`) | Gives a REAL. |
+| `fn boolean(v: bool) -> Tlv` (`ber`, `Tlv`) | Gives a BOOLEAN. |
+| `fn utf8(s: &str) -> Tlv` (`ber`, `Tlv`) | Gives a UTF8String. |
+| `fn octets(b: &[u8]) -> Tlv` (`ber`, `Tlv`) | Gives an OCTET STRING. |
+| `fn null() -> Tlv` (`ber`, `Tlv`) | Gives a NULL. |
+| `fn roid(path: &[u32]) -> Tlv` (`ber`, `Tlv`) | Gives a RELATIVE-OID of a path. |
+| `fn kids(&self) -> &[Tlv]` (`ber`, `Tlv`) | Gives the children (empty for a primitive). |
+| `fn bytes(&self) -> &[u8]` (`ber`, `Tlv`) | Gives the bytes (empty for a constructed TLV). |
+| `fn field(&self, n: u32) -> Option<&Tlv>` (`ber`, `Tlv`) | Gives the value in the child [n] (context class) of a constructed TLV. |
+| `fn as_int(&self) -> Option<i64>` (`ber`, `Tlv`) | Gives the value of an INTEGER (None for other types). |
+| `fn as_str(&self) -> Option<String>` (`ber`, `Tlv`) | Gives the text of a UTF8String (None for other types). |
+| `fn as_bool(&self) -> Option<bool>` (`ber`, `Tlv`) | Gives the value of a BOOLEAN (None for other types). |
+| `fn as_roid(&self) -> Option<Vec<u32>>` (`ber`, `Tlv`) | Gives the path of a RELATIVE-OID (None for other types or a cut value). |
+| `fn encode(&self) -> Vec<u8>` (`ber`, `Tlv`) | Gives the bytes on the wire (definite lengths). |
+| `fn int_bytes(v: i64) -> Vec<u8>` (`ber`) | Gives the INTEGER content: two's complement, in the fewest bytes. |
+| `fn int_of(b: &[u8]) -> Option<i64>` (`ber`) | Reads INTEGER content (1 … 8 bytes). |
+| `fn real_bytes(v: f64) -> Vec<u8>` (`ber`) | Gives the REAL content (X.690 8.5): base 2, an odd mantissa, the exponent and the mantissa in the fewest bytes. |
+| `fn real_of(b: &[u8]) -> Option<f64>` (`ber`) | Reads REAL content: binary (base 2, 8, 16), the special values, or decimal. |
+| `fn roid_bytes(path: &[u32]) -> Vec<u8>` (`ber`) | Gives the RELATIVE-OID content of a path. |
+| `fn roid_of(b: &[u8]) -> Option<Vec<u32>>` (`ber`) | Reads RELATIVE-OID content (None when an arc is too large or cut). |
+| `enum BerError` (`ber`) | The reason why a read failed. |
+| `fn read(b: &[u8]) -> Result<(Tlv, &[u8]), BerError>` (`ber`) | Reads one TLV from the start of `b`. |
+| `struct Conn` (`conn`) | A consumer connection and what it learned. |
+| `fn addr_of(a: &str) -> String` (`conn`) | Gives "host:port" (the port 9000 when there is no port). |
+| `fn open(addr: &str, timeout: Duration) -> Result<Conn, String>` (`conn`, `Conn`) | Opens a TCP connection to `addr` in max. `timeout`. |
+| `fn keepalive(&mut self) -> Result<(), String>` (`conn`, `Conn`) | Sends a keep-alive request and notes the time. |
+| `fn get_directory(&mut self, path: &[u32]) -> Result<(), String>` (`conn`, `Conn`) | Sends GetDirectory on `path` (the root when empty). |
+| `fn subscribe(&mut self, path: &[u32], on: bool) -> Result<(), String>` (`conn`, `Conn`) | Sends Subscribe or Unsubscribe on `path`. |
+| `fn set(&mut self, path: &[u32], v: Value) -> Result<(), String>` (`conn`, `Conn`) | Sends a new value for the parameter at `path`. |
+| `fn connect(&mut self, path: &[u32], target: u32, sources: &[u32], op: i64) -> Result<(), String>` (`conn`, `Conn`) | Sends a connection change of the matrix at `path`. |
+| `fn invoke(&mut self, path: &[u32], args: &[Value]) -> Result<i32, String>` (`conn`, `Conn`) | Invokes the function at `path`. |
+| `fn pump(&mut self, wait: Duration) -> Result<Vec<Element>, String>` (`conn`, `Conn`) | Reads for max. `wait`. |
+| `fn unwalked(&self) -> Vec<Vec<u32>>` (`conn`, `Conn`) | Gives the nodes (and matrices) known whose directory was not asked. |
+| `const ROOT: u32 = 0` (`glow`) | The APPLICATION tag of a root. |
+| `const PARAMETER: u32 = 1` (`glow`) | The APPLICATION tag of a parameter. |
+| `const COMMAND: u32 = 2` (`glow`) | The APPLICATION tag of a command. |
+| `const NODE: u32 = 3` (`glow`) | The APPLICATION tag of a node. |
+| `const ELEMENT_COLLECTION: u32 = 4` (`glow`) | The APPLICATION tag of an element collection. |
+| `const STRING_INTEGER_PAIR: u32 = 7` (`glow`) | The APPLICATION tag of a string integer pair. |
+| `const STRING_INTEGER_COLLECTION: u32 = 8` (`glow`) | The APPLICATION tag of a string integer collection. |
+| `const QUALIFIED_PARAMETER: u32 = 9` (`glow`) | The APPLICATION tag of a qualified parameter. |
+| `const QUALIFIED_NODE: u32 = 10` (`glow`) | The APPLICATION tag of a qualified node. |
+| `const ROOT_ELEMENT_COLLECTION: u32 = 11` (`glow`) | The APPLICATION tag of a root element collection. |
+| `const MATRIX: u32 = 13` (`glow`) | The APPLICATION tag of a matrix. |
+| `const TARGET: u32 = 14` (`glow`) | The APPLICATION tag of a target. |
+| `const SOURCE: u32 = 15` (`glow`) | The APPLICATION tag of a source. |
+| `const CONNECTION: u32 = 16` (`glow`) | The APPLICATION tag of a connection. |
+| `const QUALIFIED_MATRIX: u32 = 17` (`glow`) | The APPLICATION tag of a qualified matrix. |
+| `const LABEL: u32 = 18` (`glow`) | The APPLICATION tag of a label. |
+| `const FUNCTION: u32 = 19` (`glow`) | The APPLICATION tag of a function. |
+| `const QUALIFIED_FUNCTION: u32 = 20` (`glow`) | The APPLICATION tag of a qualified function. |
+| `const TUPLE_ITEM: u32 = 21` (`glow`) | The APPLICATION tag of a tuple item. |
+| `const INVOCATION: u32 = 22` (`glow`) | The APPLICATION tag of an invocation. |
+| `const INVOCATION_RESULT: u32 = 23` (`glow`) | The APPLICATION tag of an invocation result. |
+| `const SUBSCRIBE: i64 = 30` (`glow`) | The command subscribe. |
+| `const UNSUBSCRIBE: i64 = 31` (`glow`) | The command unsubscribe. |
+| `const GET_DIRECTORY: i64 = 32` (`glow`) | The command get directory. |
+| `const INVOKE: i64 = 33` (`glow`) | The command invoke. |
+| `const T_INTEGER: i64 = 1` (`glow`) | The parameter type integer. |
+| `const T_REAL: i64 = 2` (`glow`) | The parameter type real. |
+| `const T_STRING: i64 = 3` (`glow`) | The parameter type string. |
+| `const T_BOOLEAN: i64 = 4` (`glow`) | The parameter type boolean. |
+| `const T_TRIGGER: i64 = 5` (`glow`) | The parameter type trigger. |
+| `const T_ENUM: i64 = 6` (`glow`) | The parameter type enum. |
+| `const T_OCTETS: i64 = 7` (`glow`) | The parameter type octets. |
+| `const A_READ: i64 = 1` (`glow`) | The access read. |
+| `const A_WRITE: i64 = 2` (`glow`) | The access write. |
+| `const A_READ_WRITE: i64 = 3` (`glow`) | The access read write. |
+| `const ONE_TO_N: i64 = 0` (`glow`) | The matrix type one to n. |
+| `const ONE_TO_ONE: i64 = 1` (`glow`) | The matrix type one to one. |
+| `const N_TO_N: i64 = 2` (`glow`) | The matrix type n to n. |
+| `const OP_ABSOLUTE: i64 = 0` (`glow`) | The connection operation absolute. |
+| `const OP_CONNECT: i64 = 1` (`glow`) | The connection operation connect. |
+| `const OP_DISCONNECT: i64 = 2` (`glow`) | The connection operation disconnect. |
+| `enum Value` (`glow`) | The value of a parameter (or an argument). |
+| `fn tlv(&self) -> Tlv` (`glow`, `Value`) | Gives the value as a BER TLV. |
+| `fn of(t: &Tlv) -> Option<Value>` (`glow`, `Value`) | Reads a value from a UNIVERSAL TLV (None for other types). |
+| `fn json(&self) -> J` (`glow`, `Value`) | Gives the value as JSON (octets as hex, a non-finite real as text). |
+| `fn from_json(v: &J, ptype: Option<i64>) -> Option<Value>` (`glow`, `Value`) | Gives a JSON value in the parameter's type (None when it does not fit). |
+| `fn type_of(&self) -> i64` (`glow`, `Value`) | Gives the Glow type of the value (0 for Null). |
+| `enum Kind` (`glow`) | The kind of an element. |
+| `fn name(self) -> &'static str` (`glow`, `Kind`) | Gives the name of the kind ("node" …). |
+| `struct Connection` (`glow`) | One matrix connection: a target, its sources, the operation and the disposition. |
+| `struct Element` (`glow`) | One element: all the fields that a kind can carry (the others stay None). |
+| `fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element` (`glow`, `Element`) | Gives an element with an identifier and no other fields. |
+| `fn bare(kind: Kind, path: Vec<u32>) -> Element` (`glow`, `Element`) | Gives an element with no identifier. |
+| `fn number(&self) -> u32` (`glow`, `Element`) | Gives the last number of the path (0 for the root). |
+| `fn described(mut self, d: impl Into<String>) -> Element` (`glow`, `Element`) | Gives the element with a description. |
+| `fn tlv(&self, qualified: bool) -> Tlv` (`glow`, `Element`) | Gives the element as Glow: qualified (its whole path) or nested (its number). |
+| `fn json(&self) -> J` (`glow`, `Element`) | Gives the element as JSON (the fields that it has). |
+| `fn root(items: Vec<Tlv>) -> Vec<u8>` (`glow`) | Gives a Glow message: Root ▸ RootElementCollection of `items`. |
+| `fn elements(els: &[Element]) -> Vec<u8>` (`glow`) | Gives a Glow message of qualified elements. |
+| `fn command_tlv(cmd: i64, invocation: Option<(i32, &[Value])>) -> Tlv` (`glow`) | Gives a Command (GetDirectory with all the fields, or an Invoke with its invocation). |
+| `fn command(path: &[u32], kind: Kind, cmd: i64, invocation: Option<(i32, &[Value])>) -> Vec<u8>` (`glow`) | Gives a command on the element at `path` (the root when empty), of `kind`. |
+| `fn connect(path: &[u32], target: u32, sources: &[u32], operation: i64) -> Vec<u8>` (`glow`) | Gives a matrix connection change: `target` gets `sources` by `operation`. |
+| `fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8>` (`glow`) | Gives an InvocationResult. |
+| `enum Item` (`glow`) | One item that a Glow message held. |
+| `fn decode(bytes: &[u8]) -> Result<Vec<Item>, String>` (`glow`) | Reads a Glow message into items, each element with its whole path. |
+| `fn plug()` (`plugin`) | Registers the plugin with the host. |
+| `struct Client` (`provider`) | One connected consumer. |
+| `fn broadcast(els: &[Element])` (`provider`) | Sends `els` to each consumer. |
+| `fn serve(listener: TcpListener, src: &'static dyn Source)` (`provider`) | Serves the tree of `src` on `listener`, with a thread for each consumer (max. 32). |
+| `fn dotted(p: &[u32]) -> String` (`provider`) | Gives a path as "1.2.3". |
+| `fn bind(port: u16, local: bool) -> std::io::Result<TcpListener>` (`provider`) | Binds the port: on each interface, or on this machine only (`local`). |
+| `fn status() -> J` (`provider`) | Gives each consumer for GET /api/ember: peer, since, watched paths, requests. |
+| `fn count() -> usize` (`provider`) | Gives the number of consumers. |
+| `const BOF: u8 = 0xFE` (`s101`) | The begin-of-frame byte. |
+| `const EOF: u8 = 0xFF` (`s101`) | The end-of-frame byte. |
+| `const CE: u8 = 0xFD` (`s101`) | The escape byte. |
+| `const MSG_EMBER: u8 = 0x0E` (`s101`) | The message type EmBER. |
+| `const CMD_EMBER: u8 = 0x00` (`s101`) | The command: an EmBER packet. |
+| `const CMD_KEEPALIVE_REQ: u8 = 0x01` (`s101`) | The command: a keep-alive request. |
+| `const CMD_KEEPALIVE_RESP: u8 = 0x02` (`s101`) | The command: a keep-alive response. |
+| `const FLAG_FIRST: u8 = 0x80` (`s101`) | The flag of the first packet of a message. |
+| `const FLAG_LAST: u8 = 0x40` (`s101`) | The flag of the last packet of a message. |
+| `const FLAG_EMPTY: u8 = 0x20` (`s101`) | The flag of an empty packet. |
+| `const DTD_GLOW: u8 = 0x01` (`s101`) | The DTD number of Glow. |
+| `const GLOW_VERSION: [u8; 2] = [0x32, 0x02]` (`s101`) | Glow DTD 2.50 (minor, major), as the app bytes give it. |
+| `const PACKET: usize = 1024` (`s101`) | The payload bytes in one packet. |
+| `fn crc16(bytes: &[u8]) -> u16` (`s101`) | Gives the CRC-16 (CCITT, reflected, inverted) of a frame body. |
+| `fn frame(body: &[u8]) -> Vec<u8>` (`s101`) | Gives one frame around `body` (slot … payload, not escaped). |
+| `fn keepalive_request() -> Vec<u8>` (`s101`) | Gives a keep-alive request frame. |
+| `fn keepalive_response() -> Vec<u8>` (`s101`) | Gives a keep-alive response frame. |
+| `fn ember_frames(payload: &[u8]) -> Vec<Vec<u8>>` (`s101`) | Gives a Glow payload as frames: one packet, or first … last. |
+| `enum Msg` (`s101`) | A message read from the wire. |
+| `struct Decoder` (`s101`) | Turns a byte stream into messages, and counts the errors in it. |
+| `fn push(&mut self, bytes: &[u8]) -> Vec<Msg>` (`s101`, `Decoder`) | Reads more bytes and gives each message that they complete. |
+| `struct TapSource` (`tap`) | The live Tap as a tree source. |
+| `const WALK_MAX: usize = 50_000` (`tester`) | The max. number of elements walked. |
+| `const WALK_TIME: Duration = Duration::from_secs(90)` (`tester`) | The max. time of a walk. |
+| `const ANSWER_TIME: Duration = Duration::from_secs(5)` (`tester`) | A directory that has no answer in this time is late. |
+| `enum Grade` (`tester`) | The result of a check. |
+| `struct Check` (`tester`) | One check: its name, its grade and the detail. |
+| `fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>)` (`tester`) | Tests the provider at `addr`. |
+| `fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check>` (`tester`) | Gives the checks of a walked tree: numbers, parameters, matrices and functions. |
+| `fn start(addr: &str) -> Result<(), String>` (`tester`) | Tests `addr` in a thread (one test at a time). |
+| `fn status() -> J` (`tester`) | Gives the last test for GET /api/ember, with a verdict (running, fail, warn, pass). |
+| `const TREE: &str = "WBS Ember tree"` (`tree`) | The name of the tree. |
+| `fn clean(s: &str) -> bool` (`tree`) | True when `s` does not have the unsaid word. |
+| `fn scrub(v: J) -> J` (`tree`) | Gives a JSON value without each key, string and entry that has the unsaid word. |
+| `struct Module` (`tree`) | One module as the tree sees it: its IS-12 identity, endpoints and parameters. |
+| `trait Source: Send + Sync` (`tree`) | What the tree asks of the Tap. |
+| `type Wrote = Result<Vec<Element>, String>` (`tree`) | What a write did: the elements changed (to send to each consumer), or why not. |
+| `struct Tree<'a>` (`tree`) | The tree of one consumer session, over a source, with its caches. |
+| `fn new(src: &'a dyn Source) -> Tree<'a>` (`tree`, `Tree`) | Gives a tree over `src` with empty caches. |
+| `fn element(&self, path: &[u32]) -> Option<Element>` (`tree`, `Tree`) | Gives the element at `path` (without its children). |
+| `fn children(&self, path: &[u32]) -> Option<Vec<Element>>` (`tree`, `Tree`) | Gives what GetDirectory on `path` answers: its children (for the root: the one node of the tree). |
+| `fn set(&self, path: &[u32], v: &Value) -> Wrote` (`tree`, `Tree`) | Sets the parameter at `path` to `v` for a consumer. |
+| `fn connect(&self, path: &[u32], conns: &[Connection]) -> Wrote` (`tree`, `Tree`) | Changes the router's connections for a consumer (absolute, connect, disconnect). |
+| `fn invoke(&self, path: &[u32], args: &[Value]) -> Result<Vec<Value>, String>` (`tree`, `Tree`) | Invokes the function at `path` for a consumer: an action, or an API block's Post(). |
+| `fn sorted_clean(mut m: Vec<Module>) -> Vec<Module>` (`tree`) | Gives the modules as the tree wants them: sorted by name, without the unsaid word. |
+| `enum Ask` (`viewer`) | A write that the face asks for: a set, a connection change or an invocation. |
+| `fn parse_path(s: &str) -> Option<Vec<u32>>` (`viewer`) | Reads a path "1.2.3" or "1/2/3" (empty: the root; None: not numbers). |
+| `fn want(addr: &str, expand: &[Vec<u32>])` (`viewer`) | Opens `addr` (a new viewer thread when it is another provider) and walks the `expand` paths. |
+| `fn ask(a: Ask) -> Result<(), String>` (`viewer`) | Sends a write to the viewer thread. |
+| `fn status(addr: Option<&str>) -> J` (`viewer`) | Gives the open provider for GET /api/ember: the elements under the root and under each expanded node. |
+| `fn facts() -> (bool, usize)` (`viewer`) | Gives (a provider is live, the number of elements known). |
+| `const SERVICE: &str = "_ember._tcp.local."` | The Bonjour service type of Ember+. |
+| `fn port() -> u16` | Gives the TCP port of the WBS Ember tree: WBS_EMBER_PORT, else 9000. |
+| `fn quiet() -> bool` | True when the tree must not be announced and must serve this machine only: the install profile announces nothing, or a dry run (WBS_EMBER_LIVE=1 announces all the same). |
+| `fn serving() -> Option<(u16, bool)>` | Gives (port, this machine only) while the tree is served. |
+| `fn start()` | Binds and serves the WBS Ember tree, announces it, and starts the Bonjour finder. |
+| `fn devices() -> Vec<wbs_plugin::Device>` | Gives the devices for GET /api/plugins: the provider and the viewer, with counters only. |
+| `fn status(query: &str) -> Value` | Gives the reply of GET /api/ember. |
+| `fn control(body: &Map<String, Value>) -> Result<Value, String>` | Applies POST /api/ember: control, advertise, add, remove, test, set, connect or invoke. |
+
+</details>
+
+### Face
+
+| Export | File | What it is |
+|---|---|---|
+| `class EmberView` | [web/index.ts](web/index.ts) | The view of the EMBER+ tab. |
+
+`data-*` handles (the code looks for them): `data-does`, `data-em`, `data-em-act`, `data-em-addr`, `data-em-arg`, `data-em-checks`, `data-em-list`, `data-em-mode`, `data-em-msg`, `data-em-open`, `data-em-path`, `data-em-props`, `data-em-rm`, `data-em-set`, `data-em-title`, `data-em-tree`, `data-em-verdict`, `data-em-xp`, `data-em-xs`, `data-em-xt`.
+
+`data-*` marks (the face writes them; the XTM's shell or CSS reads them): `data-rack-break`, `data-rack-group`, `data-rack-units`.
+<!-- /made:hooks -->
+
+## Build with it
+
+<!-- made:build -->
+The crate `wbs-ember` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/Ember-Plus.WBSps.ca`. It builds there, not alone. Another crate of the workspace uses it with:
+
+```toml
+[dependencies]
+wbs-ember = { path = "../../Ember-Plus.WBSps.ca/rust" }
+```
+
+The example [rust/src/lib.rs](rust/src/lib.rs):
+
+```rust
+// Write one parameter as Ember+ bytes, and read it back. No network, no Tap.
+use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
+use wbs_ember::s101::{ember_frames, Decoder, Msg};
+
+let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
+gain.value = Some(Value::Real(-6.0));
+let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
+
+for msg in Decoder::default().push(&wire) {
+    let Msg::Ember(payload) = msg else { continue };
+    let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+    assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+}
+```
+
+Build and test:
+
+```sh
+git clone --recurse-submodules https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap && cd Ward-Beck-Audio-Tap
+cargo test -p wbs-ember
+
+# the face, in the XTM
+git clone --recurse-submodules https://github.com/WardBeckSystems/XTM.WBSps.ca && cd XTM.WBSps.ca
+npm install && npx vite
+```
+<!-- /made:build -->
+
+The crate is a member of the Tap's workspace. In a crate of that workspace:
+
+```toml
+wbs-ember.workspace = true
+```
+
+This example writes one parameter as Ember+ bytes and reads it back:
+
+```rust
+use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
+use wbs_ember::s101::{ember_frames, Decoder, Msg};
+
+let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
+gain.value = Some(Value::Real(-6.0));
+let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
+
+for msg in Decoder::default().push(&wire) {
+    let Msg::Ember(payload) = msg else { continue };
+    let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+    assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+}
+```
+
+Build and test it in the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
+`rust/src/lib.rs`).
+
+## Reuse it
+
+<!-- made:reuse -->
+- **As a Tap plugin**: `wbs-ember` plugs into the Audio Tap. Put it in the dependencies of `host/`; the host finds its `plug()`. Leave it out, and the Tap runs without it.
+- **As a face**: the XTM mounts this repo as `Ember-Plus.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/views/discovery-view.ts`):
+
+  ```ts
+  import { EmberView } from '../../Ember-Plus.WBSps.ca/web';
+  ```
+- **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
+<!-- /made:reuse -->
+
+- **The wire format alone**: `ber`, `s101` and `glow` need no Tap. Use them to read or write Ember+ in another program.
+- **A consumer**: `conn::Conn` opens a provider, walks it, sets a value, connects a crosspoint and invokes a function.
+- **A check**: `tester::run("host:port")` walks a provider and gives the list of checks.
+- **A provider of your own tree**: write a `tree::Source` and give it to `provider::serve`.
+- **In a Tap**: the host calls `wbs_ember::plug()`. This adds `/api/ember`.
+
+## Test
+
+<!-- made:test -->
+The tests and the procedure by hand: [TEST.md](TEST.md). From the XTM's folder:
+
+```sh
+node tools/module-test.mjs Ember-Plus.WBSps.ca
+```
+<!-- /made:test -->
 
 ## Transmitter: the WBS Ember tree
 
@@ -72,80 +519,6 @@ nothing. Each check is a lamp: green pass, yellow warn, red fail.
 | parameters | each value is of its declared type, the value of an enum is one of its entries, min ≤ value ≤ max |
 | matrices | targets and sources as counted; each connection is between a target and sources that it lists; the base paths of the labels are in the tree |
 | functions | arguments and results are described |
-
-## Controls
-
-| Control | What it does |
-|---|---|
-| CONTROL (EMBER+ NODE) | Consumers can set, connect and invoke (off: read only). Lit in a warning colour while on. |
-| ADVERTISE | Announces the WBS Ember tree on Bonjour (`_ember._tcp`) |
-| TEST | Tests the open provider (or this Tap's tree) |
-| The screen | `LOCAL`, `ON BONJOUR` or `SERVED`, the port and the number of consumers, or `PORT TAKEN`, `NO TAP` |
-| The form | `host:port` and **Add**: adds a provider and opens it |
-| EMBER+ PROVIDERS | One row for each provider. Click to open it in the viewer (lit while open). × forgets a provider added by hand. |
-| EMBER+ VIEWER | The tree: click a node to open or close it, click an element to see its fields. Click the value of a read/write parameter to set it (Enter sends, Escape stops). INVOKE runs a function. A matrix shows its crosspoints (or a list and a CONNECT bar when it is too big). |
-| EMBER+ TEST | The verdict, then one lamp for each check, with its detail |
-
-## API
-
-On the Tap, `localhost:8467`:
-
-```
-GET  /api/ember[?open=<host:port>&expand=<path>,<path>…]
-                 {transmit, receive: {providers, manual, open}, test, events}
-POST /api/ember  {"control": bool} | {"advertise": bool} | {"add": "host:port"} | {"remove": "host:port"}
-                 | {"test": "host:port"}
-                 | {"set": {addr, path: "1.2.3", value}}
-                 | {"connect": {addr, path, target, sources: [..], operation: "absolute"|"connect"|"disconnect"}}
-                 | {"invoke": {addr, path, arguments: [..]}}
-```
-
-| Field | Contents |
-|---|---|
-| `transmit` | `tree`, `port`, `local_only`, `control`, `advertise`, `announced`, `consumers[]` (`peer`, `since`, `watched`, `requests`) |
-| `receive` | `providers[]` (`addr`, `name`, `mine` / `heard` / `manual`), `manual`, `open` (`addr`, `state`, `error`, `elements`, `known`, `results`, `stats`) |
-| `test` | `addr`, `running`, `started`, `took_ms`, `verdict`, `elements`, `checks[]` (`name`, `grade`, `detail`) |
-| `events[]` | `t`, `msg` (max. 100) |
-| `announce` | The install profile announces |
-
-The reply to a `POST` is the `GET` reply. The Tap keeps the settings in `ember.json` beside its log (`WBS_EMBER_FILE`
-moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the profile.
-
-## Build with it
-
-The crate is a member of the Tap's workspace. In a crate of that workspace:
-
-```toml
-wbs-ember.workspace = true
-```
-
-This example writes one parameter as Ember+ bytes and reads it back:
-
-```rust
-use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
-use wbs_ember::s101::{ember_frames, Decoder, Msg};
-
-let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
-gain.value = Some(Value::Real(-6.0));
-let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
-
-for msg in Decoder::default().push(&wire) {
-    let Msg::Ember(payload) = msg else { continue };
-    let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
-    assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
-}
-```
-
-Build and test it in the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
-`rust/src/lib.rs`).
-
-## Reuse it
-
-- **The wire format alone**: `ber`, `s101` and `glow` need no Tap. Use them to read or write Ember+ in another program.
-- **A consumer**: `conn::Conn` opens a provider, walks it, sets a value, connects a crosspoint and invokes a function.
-- **A check**: `tester::run("host:port")` walks a provider and gives the list of checks.
-- **A provider of your own tree**: write a `tree::Source` and give it to `provider::serve`.
-- **In a Tap**: the host calls `wbs_ember::plug()`. This adds `/api/ember`.
 
 ## Files
 
