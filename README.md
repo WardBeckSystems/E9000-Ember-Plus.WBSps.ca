@@ -3,10 +3,10 @@
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|
-| **E9000 Ember+ Node** | SERVES THE WBS EMBER TREE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
-| **E9000 Ember+ Providers** | THE EMBER+ PROVIDERS TO OPEN | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
-| **E9000 Ember+ Viewer** | THE TREE OF ONE PROVIDER, LIVE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
-| **E9000 Ember+ Test** | CHECKS THE WHOLE TREE OF A PROVIDER | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Node** | SERVES THE WBS EMBER TREE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Providers** | THE EMBER+ PROVIDERS TO OPEN | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Viewer** | THE TREE OF ONE PROVIDER, LIVE | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src) |
+| **E9000 Ember+ Test** | CHECKS THE WHOLE TREE OF A PROVIDER | [#discovery-7](https://xtm.wbsps.ca/#discovery-7) | new module | [wbs-ember](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src) |
 <!-- /made:top -->
 
 Ember-Plus.WBSps.ca holds the **Ember+** module of the Ward-Beck Audio Tap: its face (`web/`) and its Tap plugin
@@ -161,7 +161,7 @@ moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the 
 <!-- made:hooks -->
 ### DSP and engine
 
-Crate [`wbs-ember`](https://github.com/WardBeckSystems/Ember-Plus.WBSps.ca/tree/main/rust/src)
+Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src)
 
 <details>
 <summary>186 public items</summary>
