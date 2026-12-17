@@ -12,11 +12,11 @@
       "engine": { "plugin": "ember", "device": "provider" },
       "io": { "in": "data", "out": "data" },
       "guide": [
-        "PUSH ADVERTISE to announce the tree on Bonjour.",
-        "PUSH CONTROL to let consumers set values.",
-        "SET a provider address in HOST:PORT.",
-        "PUSH ADD to open that provider.",
-        "WATCH the status line for port and CONSUMERS."
+        "PUSH ADVERTISE to announce the tree.",
+        "PUSH CONTROL to let others set values.",
+        "TYPE a provider address in the box.",
+        "PUSH ADD to open it.",
+        "WATCH the port. The count shows who reads."
       ]
     },
     {
@@ -32,8 +32,8 @@
       "io": { "in": "data", "out": "data" },
       "guide": [
         "PICK a provider in the list.",
-        "WATCH its key light. The viewer shows it.",
-        "PICK it again to close it."
+        "PUSH × to forget one you added.",
+        "WATCH its key light. The tree opens beside."
       ]
     },
     {
@@ -47,10 +47,11 @@
       "engine": { "plugin": "ember", "device": "viewer" },
       "io": { "in": "data", "out": "data" },
       "guide": [
-        "PICK a provider in EMBER+ PROVIDERS.",
+        "PICK a provider in the list beside it.",
         "PICK a node to open it.",
         "PICK a parameter to see its fields.",
-        "PUSH VALUE to change it. ENTER sends it.",
+        "PUSH its value to edit it.",
+        "TYPE the new value, then Enter.",
         "WATCH the new value in the tree."
       ]
     },
@@ -72,8 +73,8 @@
       "engine": { "plugin": "ember", "device": "viewer" },
       "io": { "in": "data", "out": "data" },
       "guide": [
-        "PICK a provider in EMBER+ PROVIDERS.",
-        "PUSH TEST on EMBER+ NODE.",
+        "PICK a provider in the list.",
+        "PUSH TEST on the first module.",
         "WATCH the lamps. Green is pass, red fail."
       ]
     }

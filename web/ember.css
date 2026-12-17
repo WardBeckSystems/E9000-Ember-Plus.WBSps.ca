@@ -11,6 +11,8 @@
 .em-node .dv-btn { color: var(--wbs-ink, #e6eaee); border-color: currentColor; }
 .dv-m498.em-viewer { width: 380px; }
 .dv-m498.em-test { width: 220px; }
+/* the × of a provider is on the white strip: the ink of the strip, in every look */
+.em-rack .dv-strip .dv-x:not(:hover) { color: var(--wbs-strip-ink, #111); border-color: var(--wbs-strip-edge, #9a968a); }
 .em-hint { opacity: 0.7; padding: 4px 2px; white-space: normal; }
 .em-tree, .em-props, .em-checks {
   min-height: 0; overflow: auto; box-sizing: border-box; padding: 2px 4px;
