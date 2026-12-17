@@ -1,12 +1,19 @@
-# Ember-Plus.WBSps.ca: the WBS Ember tree, an Ember+ viewer and a tester
+# E9000 Ember+: the WBS Ember tree, an Ember+ viewer and a tester
 
 Ember-Plus.WBSps.ca holds the **Ember+** module of the Ward-Beck Audio Tap: its face (`web/`) and its Tap plugin
 (`rust/`, crate `wbs-ember`).
 
-- The XTM shows it as the **EMBER+** tab of the Discovery bay.
+- The XTM shows it as the **EMBER+** tab of the Discovery bay. Each module has the model number **E9000**: the port of
+  the tree. The text at the foot tells them apart.
 - The Ward-Beck Audio Tap runs it (`/api/ember`, crate `wbs-ember`).
 - The user asked for it (user, 2026-12-12: "an ember+ viewer and tester … I would like to transmit an ember tree that
   is all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree").
+
+## How to use
+
+The tab has four modules. EMBER+ NODE serves this Tap's tree to other equipment. EMBER+ PROVIDERS lists the trees that
+you can open. EMBER+ VIEWER shows the open tree. EMBER+ TEST checks it. To look at a tree, start at EMBER+ PROVIDERS:
+click a provider, then open its nodes in the viewer. Other equipment can only read until you push CONTROL.
 
 ## Transmitter: the WBS Ember tree
 
@@ -70,14 +77,14 @@ nothing. Each check is a lamp: green pass, yellow warn, red fail.
 
 | Control | What it does |
 |---|---|
-| CONTROL | Consumers can set, connect and invoke (off: read only). Lit in a warning colour while on. |
+| CONTROL (EMBER+ NODE) | Consumers can set, connect and invoke (off: read only). Lit in a warning colour while on. |
 | ADVERTISE | Announces the WBS Ember tree on Bonjour (`_ember._tcp`) |
 | TEST | Tests the open provider (or this Tap's tree) |
 | The screen | `LOCAL`, `ON BONJOUR` or `SERVED`, the port and the number of consumers, or `PORT TAKEN`, `NO TAP` |
 | The form | `host:port` and **Add**: adds a provider and opens it |
-| PROVIDERS | One row for each provider. Click to open it in the viewer (lit while open). × forgets a provider added by hand. |
-| VIEWER | The tree: click a node to open or close it, click an element to see its fields. Click the value of a read/write parameter to set it (Enter sends, Escape stops). INVOKE runs a function. A matrix shows its crosspoints (or a list and a CONNECT bar when it is too big). |
-| TEST module | The verdict, then one lamp for each check, with its detail |
+| EMBER+ PROVIDERS | One row for each provider. Click to open it in the viewer (lit while open). × forgets a provider added by hand. |
+| EMBER+ VIEWER | The tree: click a node to open or close it, click an element to see its fields. Click the value of a read/write parameter to set it (Enter sends, Escape stops). INVOKE runs a function. A matrix shows its crosspoints (or a list and a CONNECT bar when it is too big). |
+| EMBER+ TEST | The verdict, then one lamp for each check, with its detail |
 
 ## API
 
@@ -104,6 +111,42 @@ POST /api/ember  {"control": bool} | {"advertise": bool} | {"add": "host:port"} 
 The reply to a `POST` is the `GET` reply. The Tap keeps the settings in `ember.json` beside its log (`WBS_EMBER_FILE`
 moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the profile.
 
+## Build with it
+
+The crate is a member of the Tap's workspace. In a crate of that workspace:
+
+```toml
+wbs-ember.workspace = true
+```
+
+This example writes one parameter as Ember+ bytes and reads it back:
+
+```rust
+use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
+use wbs_ember::s101::{ember_frames, Decoder, Msg};
+
+let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
+gain.value = Some(Value::Real(-6.0));
+let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
+
+for msg in Decoder::default().push(&wire) {
+    let Msg::Ember(payload) = msg else { continue };
+    let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+    assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+}
+```
+
+Build and test it in the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
+`rust/src/lib.rs`).
+
+## Reuse it
+
+- **The wire format alone**: `ber`, `s101` and `glow` need no Tap. Use them to read or write Ember+ in another program.
+- **A consumer**: `conn::Conn` opens a provider, walks it, sets a value, connects a crosspoint and invokes a function.
+- **A check**: `tester::run("host:port")` walks a provider and gives the list of checks.
+- **A provider of your own tree**: write a `tree::Source` and give it to `provider::serve`.
+- **In a Tap**: the host calls `wbs_ember::plug()`. This adds `/api/ember`.
+
 ## Files
 
 | File | Job |
@@ -124,8 +167,9 @@ moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the 
 | `rust/src/wire_tests.rs` | The tests over a socket: a recorded reply, the tester, a consumer's writes, a live tree |
 | `rust/build.rs` | Writes the plugin's endpoint catalogue |
 | `rust/tests/fixtures/getdir-root-reply.hex` | A root GetDirectory reply recorded from another provider |
-| `web/index.ts` | The face: NODE, PROVIDERS, VIEWER and TEST |
+| `web/index.ts` | The face (E9000): EMBER+ NODE, PROVIDERS, VIEWER and TEST |
 | `web/ember.css` | The face's styles |
+| `module.json` | The cards of the four modules: what each is, its engine and its guide |
 | `test/module-test.json` | The checks for `tools/module-test.mjs` (see [TEST.md](TEST.md)) |
 
 Ember+ mirrors the IS-12 device tree, and adds no state of its own to it. It reads the tree from the library

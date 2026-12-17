@@ -33,6 +33,24 @@
 //!   | {"connect": {addr, path, target, sources: [..], operation}} | {"invoke": {addr, path, arguments: [..]}}
 //!
 //! The Tap keeps the settings in ember.json beside the log.
+//!
+//! # Build with it
+//!
+//! ```
+//! // Write one parameter as Ember+ bytes, and read it back. No network, no Tap.
+//! use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
+//! use wbs_ember::s101::{ember_frames, Decoder, Msg};
+//!
+//! let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
+//! gain.value = Some(Value::Real(-6.0));
+//! let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
+//!
+//! for msg in Decoder::default().push(&wire) {
+//!     let Msg::Ember(payload) = msg else { continue };
+//!     let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+//!     assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+//! }
+//! ```
 
 pub mod ber;
 mod bonjour;

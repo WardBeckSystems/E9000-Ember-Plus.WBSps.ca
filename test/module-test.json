@@ -1,6 +1,6 @@
 {
   "views": [
-    {"view": "discovery", "page": {".em-node": 1, ".em-viewer": 1, ".em-test": 1}}
+    {"view": "discovery", "page": {".em-node": 1, ".em-viewer": 1, ".em-test": 1}, "text": ["E9000"]}
   ],
   "rust": {"crates": ["wbs-ember"]},
   "api": [

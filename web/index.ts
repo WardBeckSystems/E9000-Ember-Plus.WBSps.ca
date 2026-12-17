@@ -4,7 +4,8 @@
  *
  * Why: the user asked for it (user, 2026-12-12: "an ember+ viewer and tester … transmit an ember tree that is
  * all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree"). The TAP does the work (GET / POST
- * /api/ember, this repo's rust/). This file draws the modules and sends the clicks.
+ * /api/ember, this repo's rust/). This file draws the modules and sends the clicks. Each module has the model number
+ * E9000 (the port of the tree); the text at its foot tells them apart.
  *
  *   NODE       the WBS Ember tree that this TAP serves: CONTROL (consumers can set, connect and invoke; off: read
  *              only), ADVERTISE (on Bonjour as _ember._tcp), its address and its consumers. A form adds a provider.
@@ -60,7 +61,7 @@ export class EmberView {
   build(): this {
     this.el.innerHTML = `
       <section class="dv-m498 em-node" data-rack-break="page" data-rack-group="EMBER+" aria-label="WBS Ember tree">
-        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>EMBER+</span></div><div class="wbs-mod-does">NODE</div>
+        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>E9000</span></div><div class="wbs-mod-does">EMBER+ NODE</div>
         <div class="em-keys">
           <button type="button" class="dv-key" data-em="control" title="Consumers may set, connect and invoke (off: read only)">CONTROL</button>
           <button type="button" class="dv-key" data-em="advertise" title="The WBS Ember tree on Bonjour (_ember._tcp)">ADVERTISE</button>
@@ -75,13 +76,13 @@ export class EmberView {
       </section>
       <div class="dv-rack em-rack" data-em-list></div>
       <section class="dv-m498 em-viewer" data-rack-units="2" style="--rack-units:2" aria-label="The open Ember+ provider">
-        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>EMBER+</span></div><div class="wbs-mod-does" data-em-title>VIEWER</div>
+        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>E9000</span></div><div class="wbs-mod-does" data-em-title>EMBER+ VIEWER</div>
         <div class="em-tree" data-em-tree></div>
         <div class="em-props" data-em-props></div>
         <i class="dv-screw dv-screw-bottom"></i>
       </section>
       <section class="dv-m498 em-test" aria-label="Ember+ test">
-        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>EMBER+</span></div><div class="wbs-mod-does" data-em-verdict>TEST</div>
+        <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>E9000</span></div><div class="wbs-mod-does" data-em-verdict>EMBER+ TEST</div>
         <div class="em-checks" data-em-checks></div>
         <i class="dv-screw dv-screw-bottom"></i>
       </section>`;
@@ -228,7 +229,7 @@ export class EmberView {
     const chunks: string[][] = [];
     for (let i = 0; i < Math.max(1, rows.length); i += 8) chunks.push(rows.slice(i, i + 8));
     return chunks.map((c, i) => `<div class="dv-m498">
-      <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>EMBER+</span></div><div class="wbs-mod-does">${label}${chunks.length > 1 ? ` ${i + 1}` : ''}</div>
+      <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>E9000</span></div><div class="wbs-mod-does">${label}${chunks.length > 1 ? ` ${i + 1}` : ''}</div>
       <div class="dv-m498-body">${c.length ? c.join('') : `<div class="dv-empty">${empty}</div>`}</div>
       <i class="dv-screw dv-screw-bottom"></i>
     </div>`).join('');
@@ -272,22 +273,21 @@ export class EmberView {
       return `<div class="dv-row${sel ? ' dv-open' : ''}${live ? ' dv-live' : ''}" data-em-open="${esc(p.addr)}" title="${esc(p.addr)}"><span class="dv-strip">
         <span class="dv-name">${esc(p.name)}</span>${rm}<span class="dv-sub">${esc(p.addr)}</span></span>${KEY}</div>`;
     });
-    this.el.querySelector('[data-em-list]')!.innerHTML = this.m498('PROVIDERS', rows, 'Listening…');
+    this.el.querySelector('[data-em-list]')!.innerHTML = this.m498('EMBER+ PROVIDERS', rows, 'Listening…');
 
     this.renderTest(test);
 
     const title = this.el.querySelector<HTMLElement>('[data-em-title]')!;
-    const setTitle = (s: string) => { if ((title.dataset.does ?? title.textContent) !== s) { title.classList.remove('does-split'); title.dataset.does = s; title.textContent = s; } };
     const tree = this.el.querySelector<HTMLElement>('[data-em-tree]')!, props = this.el.querySelector<HTMLElement>('[data-em-props]')!;
     if (!this.addr) {
-      setTitle('VIEWER');
+      this.foot(title, 'EMBER+ VIEWER');
       tree.innerHTML = '<div class="em-hint">Click a provider: its tree, live</div>';
       props.innerHTML = '';
       return;
     }
     const name = (rx.providers ?? []).find((p: any) => p.addr === this.addr)?.name ?? this.addr;
     const st = open?.state ?? 'connecting';
-    setTitle(st === 'live' ? String(name).split(' · ')[0] : `${name} · ${String(st).toUpperCase()}`);
+    this.foot(title, st === 'live' ? String(name).split(' · ')[0] : `${name} · ${String(st).toUpperCase()}`);
     if (open?.error) { tree.innerHTML = `<div class="dv-err">${esc(open.error)}</div>`; props.innerHTML = ''; return; }
     // The tree in order: each element after its parent.
     const all: any[] = (open?.elements ?? []).slice().sort((a: any, b: any) => {
@@ -312,12 +312,20 @@ export class EmberView {
     return show(x.value);
   }
 
+  /** Writes the text at the foot of a module. Why: a title in two halves (foot-title.ts) keeps its whole text in `data-does`. */
+  private foot(el: HTMLElement, s: string): void {
+    if ((el.dataset.does ?? el.textContent) === s) return;
+    el.classList.remove('does-split');
+    el.dataset.does = s;
+    el.textContent = s;
+  }
+
   /** Draws the TEST module: the verdict and one lamp for each check. Why: the user asked for an Ember+ tester. */
   private renderTest(test: any): void {
     const v = this.el.querySelector<HTMLElement>('[data-em-verdict]')!;
     const box = this.el.querySelector<HTMLElement>('[data-em-checks]')!;
-    if (!test) { v.textContent = 'TEST'; box.innerHTML = '<div class="em-hint">TEST walks the open provider (or this TAP\'s tree) whole and checks it</div>'; return; }
-    v.textContent = test.running ? 'TESTING…' : `TEST · ${String(test.verdict).toUpperCase()}`;
+    if (!test) { this.foot(v, 'EMBER+ TEST'); box.innerHTML = '<div class="em-hint">TEST walks the open provider (or this TAP\'s tree) whole and checks it</div>'; return; }
+    this.foot(v, test.running ? 'EMBER+ TESTING…' : `EMBER+ TEST · ${String(test.verdict).toUpperCase()}`);
     v.title = test.addr;
     box.innerHTML = `<div class="em-head">${esc(test.addr)}${test.running ? '' : ` · ${test.elements} elements · ${test.took_ms} ms`}</div>` + (test.checks ?? []).map((c: any) =>
       `<div class="em-check em-g-${c.grade}" title="${esc(c.detail)}"><span class="em-lamp" aria-label="${c.grade}"></span><span class="em-cname">${esc(c.name)}</span><span class="em-detail">${esc(c.detail)}</span></div>`).join('');

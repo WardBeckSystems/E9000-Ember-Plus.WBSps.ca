@@ -1,4 +1,4 @@
-# Test: EMBER+
+# Test: E9000 EMBER+
 
 ## Automated test
 
@@ -14,11 +14,12 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 |---|---|
 | Links | The links in the documents |
 | `cargo test -p wbs-ember` | See the list below |
-| The XTM, headless, on DISCOVERY | The modules `.em-node`, `.em-viewer` and `.em-test` on the page |
+| The XTM, headless, on DISCOVERY | The modules `.em-node`, `.em-viewer` and `.em-test` on the page, and the model number `E9000` |
 | `GET /api/ember` (only when the Tap answers) | The keys `transmit`, `receive`, `test`, `events` |
 
 `cargo test -p wbs-ember` checks these items:
 
+- The example of "Build with it" in the README.
 - BER: integers, reals (all forms), relative OIDs, definite and indefinite lengths, high tag numbers.
 - S101: the escape, the CRC, multi-packet messages, keep-alives.
 - Glow: each element kind and command, nested and qualified, round trip.
@@ -33,7 +34,7 @@ To test a live provider (WBS_EMBER_TEST_ADDR, default 127.0.0.1:9000), run `carg
 
 ## Test by hand
 
-1. Open DISCOVERY ▸ EMBER+. In PROVIDERS, click **WBS Ember tree · THIS TAP**. In VIEWER, open `WBS Ember tree` ▸
+1. Open DISCOVERY ▸ EMBER+. In EMBER+ PROVIDERS, click **WBS Ember tree · THIS TAP**. In EMBER+ VIEWER, open `WBS Ember tree` ▸
    `NMOS-IS-12`: make sure that it lists each module. Open one: make sure that it shows its DeviceManager, its API
    blocks and its parameters, with the same oids as NMOS IS-12 shows.
 2. Open `connections` ▸ `router`. Make sure that the crosspoints of the routes that the ROUTER tab shows are lit.

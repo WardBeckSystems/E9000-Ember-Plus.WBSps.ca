@@ -1,0 +1,81 @@
+{
+  "modules": [
+    {
+      "model": "E9000",
+      "name": "Ember+ Node",
+      "foot": "EMBER+ NODE",
+      "does": "SERVES THE WBS EMBER TREE",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": { "repo": "WardBeckSystems/Ember-Plus.WBSps.ca", "path": "rust/src", "crate": "wbs-ember" },
+      "engine": { "plugin": "ember", "device": "provider" },
+      "io": { "in": "data", "out": "data" },
+      "guide": [
+        "PUSH ADVERTISE to announce the tree on Bonjour.",
+        "PUSH CONTROL to let consumers set values.",
+        "SET a provider address in HOST:PORT.",
+        "PUSH ADD to open that provider.",
+        "WATCH the status line for port and CONSUMERS."
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Providers",
+      "foot": "EMBER+ PROVIDERS",
+      "does": "THE EMBER+ PROVIDERS TO OPEN",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": { "repo": "WardBeckSystems/Ember-Plus.WBSps.ca", "path": "rust/src", "crate": "wbs-ember" },
+      "engine": { "plugin": "ember", "device": "viewer" },
+      "io": { "in": "data", "out": "data" },
+      "guide": [
+        "PICK a provider in the list.",
+        "WATCH its key light. The viewer shows it.",
+        "PICK it again to close it."
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Viewer",
+      "does": "THE TREE OF ONE PROVIDER, LIVE",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": { "repo": "WardBeckSystems/Ember-Plus.WBSps.ca", "path": "rust/src", "crate": "wbs-ember" },
+      "engine": { "plugin": "ember", "device": "viewer" },
+      "io": { "in": "data", "out": "data" },
+      "guide": [
+        "PICK a provider in EMBER+ PROVIDERS.",
+        "PICK a node to open it.",
+        "PICK a parameter to see its fields.",
+        "PUSH VALUE to change it. ENTER sends it.",
+        "WATCH the new value in the tree."
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Test",
+      "foot": [
+        "EMBER+ TEST",
+        "EMBER+ TESTING…",
+        "EMBER+ TEST · PASS",
+        "EMBER+ TEST · WARN",
+        "EMBER+ TEST · FAIL"
+      ],
+      "does": "CHECKS THE WHOLE TREE OF A PROVIDER",
+      "view": "discovery",
+      "archive": null,
+      "from": null,
+      "core": { "repo": "WardBeckSystems/Ember-Plus.WBSps.ca", "path": "rust/src", "crate": "wbs-ember" },
+      "engine": { "plugin": "ember", "device": "viewer" },
+      "io": { "in": "data", "out": "data" },
+      "guide": [
+        "PICK a provider in EMBER+ PROVIDERS.",
+        "PUSH TEST on EMBER+ NODE.",
+        "WATCH the lamps. Green is pass, red fail."
+      ]
+    }
+  ]
+}
