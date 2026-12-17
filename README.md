@@ -550,7 +550,7 @@ Ember+ mirrors the IS-12 device tree, and adds no state of its own to it. It rea
 IS-12 plugin (the Tap's `host/tests/modular.rs`: a plugin depends only on libraries).
 
 The BER, S101 and Glow code is written here, in Rust. A root GetDirectory reply recorded from another provider
-([LikeDotAudio/APK.plugin.protocol.EMBER](https://github.com/LikeDotAudio/APK.plugin.protocol.EMBER), MIT) is a test
+(APK.plugin.protocol.EMBER, MIT) is a test
 vector in `rust/tests/fixtures/`.
 
 Where it is mounted:
