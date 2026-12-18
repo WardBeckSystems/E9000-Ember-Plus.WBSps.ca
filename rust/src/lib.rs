@@ -114,7 +114,9 @@ pub fn port_taken() -> bool {
 /// Why: the host calls it once. When the port is taken, the tree is off, the log says why, and the port is tried again
 /// each 30 s (Tap #74).
 pub fn start() {
-    let _ = SERVING.set(listen(port(), quiet(), wbs_common::bind::RETRY, &tap::TapSource));
+    // every interface only where the profile's firewall opens :9000 (linux/tap-ports.tsv, Tap #83)
+    let local = !wbs_common::profile::lan("ember", Some("WBS_EMBER_LIVE"));
+    let _ = SERVING.set(listen(port(), local, wbs_common::bind::RETRY, &tap::TapSource));
     announce();
     std::thread::Builder::new().name("ember-find".into()).spawn(bonjour::browse).ok();
 }
