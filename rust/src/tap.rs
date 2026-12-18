@@ -41,7 +41,7 @@ fn modules() -> Vec<Module> {
     let params = wbs_plugin::params::all();
     wbs_plugin::plugins()
         .into_iter()
-        .filter(|p| !p.name().contains(['/', '.', ' ']) && p.name() != "params")
+        .filter(|p| wbs_plugin::device_served(p.name())) // just the modules: never a protocol, never what other devices said
         .map(|p| {
             let name = p.name();
             Module {
@@ -50,7 +50,7 @@ fn modules() -> Vec<Module> {
                 serial: format!("{host}-{name}"),
                 version: env!("CARGO_PKG_VERSION").into(),
                 href: wbs_nmos_model::href(name),
-                endpoints: p.endpoints().into_iter().map(|e| (e.path, e.get, e.post)).collect(),
+                endpoints: if wbs_plugin::endpoints_served(name) { p.endpoints().into_iter().map(|e| (e.path, e.get, e.post)).collect() } else { Vec::new() },
                 params: params.iter().filter(|e| e.param.module == name).map(|e| e.param.clone()).collect(),
             }
         })

@@ -17,8 +17,10 @@
 //!     1.3.1     router            matrix nToN: targets 1 … 44 (RTR 1-12, INS CH 1-24, INS SG 1-8), sources = the
 //!                                 MXL flows (numbered as first seen, kept for the Tap's run), connections = routes
 //!     1.3.2     names             the matrix's labels: 1 targets, 2 sources (a string per number)
-//!     1.3.3     IS-05             one node for each NMOS receiver that the IS-05 rack lists: id, sender, active,
-//!                                 transport, node
+//!
+//! No IS-05 branch: what other nodes' receivers take is not the Tap's own data, and a protocol does not serve another
+//! protocol (user, 2026-12-17: "control protocols only pass on real data not data from others", "none contain
+//! eachothers"; wbs_plugin::PROTOCOLS).
 //!
 //! Writes (a parameter's value, a matrix connection, a function) occur only while CONTROL is on (off by default).
 //! Each write goes through the module's own POST. Nothing named for one broadcaster's set is in the tree (user,
@@ -117,7 +119,7 @@ pub trait Source: Send + Sync {
 /// What a write did: the elements changed (to send to each consumer), or why not. Why: the provider broadcasts them.
 pub type Wrote = Result<Vec<Element>, String>;
 
-/// Gives a read-only parameter with a value. Why: the identity and IS-05 values.
+/// Gives a read-only parameter with a value. Why: the identity values.
 fn param(path: Vec<u32>, id: &str, v: Value) -> Element {
     let mut e = Element::new(Kind::Parameter, path, id);
     e.ptype = Some(match v.type_of() {
@@ -235,7 +237,7 @@ impl<'a> Tree<'a> {
             [1] => vec![
                 node(p(&[1]), "identity", "This Tap"),
                 node(p(&[2]), "NMOS-IS-12", "Every Tap module as its NMOS IS-12 device, its objects by oid"),
-                node(p(&[3]), "connections", "The router's crosspoints, and the NMOS IS-05 receivers' connections"),
+                node(p(&[3]), "connections", "The router's crosspoints"),
             ],
             [1, 1] => {
                 let mut c = vec![
@@ -265,23 +267,10 @@ impl<'a> Tree<'a> {
                 let o = d.objs.get(oid).filter(|o| Self::obj_clean(o))?;
                 self.object_children(path, &m, &d, o)
             }
-            [1, 3] => vec![self.router(), node(p(&[2]), "names", "The router's target and source names (its labels)"), node(p(&[3]), "IS-05", "The NMOS receivers and what each takes")],
+            [1, 3] => vec![self.router(), node(p(&[2]), "names", "The router's target and source names (its labels)")],
             [1, 3, 2] => vec![node(p(&[1]), "targets", "Router destinations"), node(p(&[2]), "sources", "Router sources (MXL flows)")],
             [1, 3, 2, 1] => self.router_outputs().into_iter().map(|(n, label, _)| sparam(p(&[n]), &format!("t{n}"), label)).collect(),
             [1, 3, 2, 2] => self.router_sources().into_iter().map(|(n, _, label)| sparam(p(&[n]), &format!("s{n}"), label)).collect(),
-            [1, 3, 3] => self.receivers().into_iter().map(|(n, r)| node(p(&[n]), &text(r["label"].clone()), text(r["id"].clone()))).collect(),
-            [1, 3, 3, n] => {
-                let r = self.receivers().into_iter().find(|(k, _)| k == n)?.1;
-                let active = !r["active"].is_null() && r["active"] != json!(false);
-                vec![
-                    sparam(p(&[1]), "id", text(r["id"].clone())),
-                    sparam(p(&[2]), "sender", text(r["sender_id"].clone()).replace("null", "")),
-                    param(p(&[3]), "active", Value::Bool(active)),
-                    sparam(p(&[4]), "transport", text(r["transport"].clone())),
-                    sparam(p(&[5]), "node", text(r["node"].clone())),
-                    sparam(p(&[6]), "device", text(r["device"].clone())),
-                ]
-            }
             _ => match self.element(path) {
                 // A parameter, matrix or function has no children: the answer is the element itself.
                 Some(e) if e.kind != Kind::Node => Vec::new(),
@@ -463,26 +452,6 @@ impl<'a> Tree<'a> {
             .map(|(n, _, inputs)| Connection { target: *n, sources: inputs.iter().filter_map(|f| num.get(f.as_str()).copied()).collect(), operation: None, disposition: Some(0) })
             .collect();
         m
-    }
-
-    /// Gives the receivers of the IS-05 rack, all pages (max. 64): (number, row), in the rack's order. Why: branch 1.3.3.
-    fn receivers(&self) -> Vec<(u32, J)> {
-        let mut out = Vec::new();
-        let mut page = 0;
-        loop {
-            let Some(v) = self.read("/api/is05", &format!("receivers={page}")) else { break };
-            let r = &v["receivers"];
-            for row in r["rows"].as_array().into_iter().flatten() {
-                if row["label"].as_str().is_some_and(clean) && row["id"].as_str().is_some_and(clean) {
-                    out.push(row.clone());
-                }
-            }
-            page += 1;
-            if page >= r["pages"].as_u64().unwrap_or(0) || page >= 64 {
-                break;
-            }
-        }
-        out.into_iter().enumerate().map(|(i, r)| (i as u32 + 1, r)).collect()
     }
 
     // ---- writes ----
@@ -730,10 +699,9 @@ pub mod tests {
         assert_eq!((r.targets.clone(), r.sources.clone()), (Some(vec![1, 2]), Some(vec![1, 2])));
         assert_eq!(r.connections[0], Connection { target: 1, sources: vec![1], operation: None, disposition: Some(0) });
         assert_eq!(t.children(&[1, 3, 2, 2]).unwrap()[1].value, Some(Value::Str("8CH ID".into())));
-        // IS-05: both pages, without the receiver that is left out.
-        let rx = t.children(&[1, 3, 3]).unwrap();
-        assert_eq!(rx.len(), 2);
-        assert_eq!(t.children(&[1, 3, 3, 2]).unwrap()[2].value, Some(Value::Bool(true)));
+        // No IS-05 branch: other nodes' receivers are not the Tap's data.
+        assert_eq!(t.children(&[1, 3]).unwrap().len(), 2);
+        assert!(t.children(&[1, 3, 3]).is_none_or(|c| c.is_empty()));
     }
 
     /// Checks that sets, invokes and connections occur only while CONTROL is on.
