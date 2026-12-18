@@ -29,6 +29,10 @@ fn another_providers_reply_reads() {
     assert!(items.iter().all(|i| matches!(i, Item::Element(e) if e.kind == Kind::Node && e.path.len() == 1 && e.is_online == Some(true))));
 }
 
+/// Held by the tests that broadcast a write. Why: a broadcast goes to each consumer of the process, so the consumer
+/// test must not see the writes of the walk test (a stale matrix would undo its crosspoint).
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Serves a fake tree on a free port of this machine. Gives its address and the fake. Why: each test needs a provider.
 fn serve(control: bool) -> (String, &'static Fake) {
     let fake: &'static Fake = Box::leak(Box::new(Fake::new(control)));
@@ -57,6 +61,31 @@ fn the_tester_passes_the_wbs_ember_tree() {
     assert_eq!(c.iter().filter(|c| c.grade == Grade::Fail).map(|c| c.name).collect::<Vec<_>>(), ["parameters", "matrices"]);
 }
 
+/// Checks that the walk is whole while another consumer writes: a broadcast matrix element comes before the answer of
+/// its node, and the tester still waits for that answer (CI failed "labels at 1.3.2 not in the tree", Tap #66).
+#[test]
+fn the_walk_is_whole_while_another_consumer_writes() {
+    let _w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    for _ in 0..20 {
+        let (addr, fake) = serve(false);
+        let m = crate::tree::Tree::new(fake).element(&[1, 3, 1]).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s2 = stop.clone();
+        let writer = std::thread::spawn(move || {
+            while !s2.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::provider::broadcast(std::slice::from_ref(&m));
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let (checks, _) = tester::run(&addr);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap();
+        for c in &checks {
+            assert_eq!(c.grade, Grade::Pass, "{}: {}", c.name, c.detail);
+        }
+    }
+}
+
 /// Reads until `what` is true, max. 5 s. Why: the answers come over the socket some time later.
 fn until(c: &mut Conn, what: impl Fn(&Conn) -> bool) {
     let t = Instant::now();
@@ -69,6 +98,7 @@ fn until(c: &mut Conn, what: impl Fn(&Conn) -> bool) {
 /// Checks that a consumer can set, connect and invoke only while CONTROL is on.
 #[test]
 fn a_consumer_sets_connects_and_invokes_under_control_only() {
+    let _w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let (addr, fake) = serve(false);
     let mut c = Conn::open(&addr, Duration::from_secs(2)).unwrap();
     c.get_directory(&[1, 2, 2]).unwrap();

@@ -133,7 +133,23 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
             c.answered.insert(p.clone(), ANSWER_TIME);
         }
         if waiting.len() == stuck.len() && c.unwalked().is_empty() {
-            break;
+            // A directory counts as answered when any element at or below it came, and a write of another consumer
+            // can bring one before the real answer. So before the walk ends, a keep-alive goes out: a provider answers
+            // in order, so each answer asked before it is in when its answer is. Then the walk looks again.
+            c.keepalive_rtt = None;
+            if let Err(e) = c.keepalive() {
+                gone = Some(e);
+                break;
+            }
+            let t = Instant::now();
+            while gone.is_none() && c.keepalive_rtt.is_none() && t.elapsed() < ANSWER_TIME {
+                if let Err(e) = c.pump(Duration::from_millis(50)) {
+                    gone = Some(e);
+                }
+            }
+            if c.unwalked().is_empty() {
+                break;
+            }
         }
     }
     let walk_ms = start.elapsed().as_secs_f64() * 1e3;
