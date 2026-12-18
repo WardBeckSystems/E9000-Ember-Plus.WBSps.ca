@@ -112,7 +112,8 @@ fn now_at(t: &Tree, path: &[u32]) -> Vec<Element> {
 
 /// Runs one consumer: reads its requests, sends the writes of others, and sends the changes of its watched paths.
 ///
-/// Why: each consumer has its own state. A consumer silent for 10 min (keep-alives too) is closed.
+/// Why: each consumer has its own state. A consumer silent for 10 min (keep-alives too) is closed, and so is a
+/// connection whose first byte is not an S101 frame start (Tap #68).
 fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>>, watched_n: &Mutex<usize>, requests: &Mutex<u64>) -> Result<(), String> {
     s.set_read_timeout(Some(Duration::from_millis(100))).ok();
     s.set_nodelay(true).ok();
@@ -125,10 +126,17 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
     let mut cursor: Vec<u32> = Vec::new();
     let mut buf = [0u8; 16384];
     let tree = Tree::new(src);
+    let mut first = true;
     loop {
         match s.read(&mut buf) {
             Ok(0) => return Ok(()),
             Ok(n) => {
+                // An Ember+ consumer starts with an S101 frame. Anything else (an HTTP POST of a web page that hides
+                // frames in its body) is closed unread: the decoder would skip the text and run the frames (Tap #68).
+                if first && buf[0] != s101::BOF {
+                    return Err(format!("not Ember+: the first byte is 0x{:02X}, not an S101 frame start; closed", buf[0]));
+                }
+                first = false;
                 last_heard = Instant::now();
                 for m in dec.push(&buf[..n]) {
                     match m {

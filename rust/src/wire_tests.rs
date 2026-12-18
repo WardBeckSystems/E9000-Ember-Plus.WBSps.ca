@@ -97,6 +97,57 @@ fn a_consumer_sets_connects_and_invokes_under_control_only() {
     assert!(fake.posts.lock().unwrap().iter().any(|(p, b)| p == "/api/timer" && b["go"] == 1));
 }
 
+/// A web page's HTTP POST that carries S101 frames in its body (a keep-alive and a GetDirectory) gets 0 bytes and the
+/// connection closes; a consumer that starts with a frame is still answered (Tap #68).
+#[test]
+fn an_http_post_with_frames_gets_nothing() {
+    use std::io::{Read, Write};
+    let (addr, _) = serve(true);
+    let mut frames = crate::s101::keepalive_request();
+    for f in crate::s101::ember_frames(&glow::command(&[], Kind::Node, glow::GET_DIRECTORY, None)) {
+        frames.extend(f);
+    }
+    let mut post = format!(
+        "POST / HTTP/1.1\r\nHost: {addr}\r\nOrigin: https://evil.example\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\r\n",
+        frames.len()
+    )
+    .into_bytes();
+    post.extend(&frames);
+    let mut s = std::net::TcpStream::connect(&addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    s.write_all(&post).unwrap();
+    let mut got = Vec::new();
+    let r = s.read_to_end(&mut got);
+    assert!(got.is_empty(), "{} bytes back: {:02x?}", got.len(), &got[..got.len().min(24)]);
+    assert!(r.is_ok() || matches!(r.as_ref().map_err(|e| e.kind()), Err(std::io::ErrorKind::ConnectionReset)), "closed, not timed out: {r:?}");
+    // The same frames alone: answered.
+    let mut s = std::net::TcpStream::connect(&addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    s.write_all(&frames).unwrap();
+    let mut buf = [0u8; 4096];
+    let n = s.read(&mut buf).unwrap();
+    assert!(n > 0 && buf[0] == crate::s101::BOF, "{n}");
+}
+
+/// A port taken at the start serves soon after it is freed (Tap #74).
+#[test]
+fn a_taken_port_serves_when_freed() {
+    let fake: &'static Fake = Box::leak(Box::new(Fake::new(false)));
+    let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let p = held.local_addr().unwrap().port();
+    let b = crate::listen(p, true, Duration::from_millis(50), fake);
+    assert!(!b.serving() && b.port_taken());
+    drop(held);
+    let t = Instant::now();
+    while !b.serving() && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(b.served(), Some((p, true)));
+    let mut c = Conn::open(&format!("127.0.0.1:{p}"), Duration::from_secs(2)).unwrap();
+    c.get_directory(&[]).unwrap();
+    until(&mut c, |c| c.tree.contains_key(&vec![1]));
+}
+
 /// Checks a live provider (WBS_EMBER_TEST_ADDR, for example 127.0.0.1:9000): the tester passes it, and nothing that
 /// it sends has the unsaid word. Run it with `cargo test -p wbs-ember -- --ignored`.
 #[test]

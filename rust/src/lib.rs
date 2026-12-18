@@ -72,7 +72,8 @@ mod wire_tests;
 
 use bonjour::{announce, heard, ANNOUNCED};
 use serde_json::{json, Map, Value};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+use wbs_common::bind::Binding;
 use store::save;
 
 /// The Bonjour service type of Ember+. Why: the announcement and the finder use it.
@@ -93,36 +94,41 @@ pub fn quiet() -> bool {
 
 // ---- serving ----
 
-/// The port and "this machine only" of the served tree, set once at the start (None: not served).
+/// The port of the served tree: bound at the start, or tried again each 30 s while taken (Tap #74).
 ///
-/// Why: the provider binds once. The API, Bonjour and the devices list read what it got.
-static SERVING: OnceLock<Option<(u16, bool)>> = OnceLock::new();
+/// Why: the API, Bonjour and the devices list read what it got.
+static SERVING: OnceLock<Arc<Binding>> = OnceLock::new();
 
 /// Gives (port, this machine only) while the tree is served. Why: the API, Bonjour and the devices list need it.
 pub fn serving() -> Option<(u16, bool)> {
-    SERVING.get().copied().flatten()
+    SERVING.get().and_then(|b| b.served())
+}
+
+/// True while the port is taken by another program. Why: the face says PORT TAKEN.
+pub fn port_taken() -> bool {
+    SERVING.get().is_some_and(|b| b.port_taken())
 }
 
 /// Binds and serves the WBS Ember tree, announces it, and starts the Bonjour finder.
 ///
-/// Why: the host calls it once. When the port is taken, the tree is off, and the log says why.
+/// Why: the host calls it once. When the port is taken, the tree is off, the log says why, and the port is tried again
+/// each 30 s (Tap #74).
 pub fn start() {
-    let p = port();
-    let local = quiet();
-    let served = match provider::bind(p, local) {
-        Ok(l) => {
-            std::thread::Builder::new().name("ember-provider".into()).spawn(move || provider::serve(l, &tap::TapSource)).ok();
-            wbs_log::info("EMBER", &format!("WBS Ember tree on {}:{p}", if local { "127.0.0.1" } else { "every interface" }));
-            Some((p, local))
-        }
-        Err(e) => {
-            wbs_log::warn("EMBER", &format!("WBS Ember tree off: :{p}: {e}"));
-            None
-        }
-    };
-    let _ = SERVING.set(served);
+    let _ = SERVING.set(listen(port(), quiet(), wbs_common::bind::RETRY, &tap::TapSource));
     announce();
     std::thread::Builder::new().name("ember-find".into()).spawn(bonjour::browse).ok();
+}
+
+/// Binds `p` (this machine only when `local`), each `every` until free, and serves the tree of `src` on it.
+///
+/// Why: start() and the test of a taken port.
+pub(crate) fn listen(p: u16, local: bool, every: std::time::Duration, src: &'static dyn tree::Source) -> Arc<Binding> {
+    wbs_common::bind::keep_bound_every(every, "EMBER", "WBS Ember tree", p, local, move || provider::bind(p, local), move |l| {
+        std::thread::Builder::new().name("ember-provider".into()).spawn(move || provider::serve(l, src)).ok();
+        wbs_log::info("EMBER", &format!("WBS Ember tree on {}:{p}", if local { "127.0.0.1" } else { "every interface" }));
+        // a late bind: announce now (at the start, SERVING is not set yet, and start() announces)
+        announce();
+    })
 }
 
 // ---- the API ----
@@ -143,7 +149,7 @@ pub fn devices() -> Vec<wbs_plugin::Device> {
             kind: "ember-provider".into(),
             on: serving().is_some(),
             endpoints: vec!["/api/ember#control".into(), "/api/ember#advertise".into()],
-            extra: json!({"port": serving().map(|s| s.0).unwrap_or_else(port), "local_only": serving().map(|s| s.1), "consumers": provider::count(), "control": control, "advertise": advertise}),
+            extra: json!({"port": serving().map(|s| s.0).unwrap_or_else(port), "local_only": serving().map(|s| s.1), "port_taken": port_taken(), "consumers": provider::count(), "control": control, "advertise": advertise}),
             ..Default::default()
         },
         wbs_plugin::Device {
@@ -195,7 +201,8 @@ pub fn status(query: &str) -> Value {
     };
     json!({
         "transmit": {
-            "tree": tree::TREE, "port": serving().map(|s| s.0), "local_only": serving().map(|s| s.1), "control": control,
+            "tree": tree::TREE, "port": serving().map(|s| s.0), "serving": serving().is_some(), "port_taken": port_taken(),
+            "local_only": serving().map(|s| s.1), "control": control,
             "advertise": advertise, "announced": ANNOUNCED.lock().map(|a| a.is_some()).unwrap_or(false),
             "consumers": provider::status(),
         },
