@@ -5,14 +5,14 @@
 //! Why a separate file: the tester is one job, apart from the viewer (viewer.rs). lib.rs calls `start` and `status`.
 //! The checks:
 //!
-//!   connect      the TCP connection, and the time it took
+//!   connect      the TCP (Transmission Control Protocol) connection, and the time it took
 //!   keep-alive   a keep-alive request answered
 //!   root         GetDirectory on the root answered, as Glow
-//!   framing      the CRC of each S101 frame is good, no frame is broken, multi-packet messages are joined
+//!   framing      the CRC (Cyclic Redundancy Check) of each S101 frame is good, no frame is broken, multi-packet messages are joined
 //!   decode       each message decodes as Glow
 //!   walk         the GetDirectory of each node (and matrix) is answered; the slowest answer
 //!   numbers      the paths are unique; each element has an identifier; the identifiers are unique among siblings
-//!   parameters   a value of its declared type; the value of an enum is one of its entries; min ≤ value ≤ max
+//!   parameters   a value of its declared type; the value of an enum is one of its entries; minimum ≤ value ≤ maximum
 //!   matrices     targets and sources as counted; each connection is between a target and sources that it lists; the
 //!                base paths of the labels are in the tree
 //!   functions    their arguments and results are described
@@ -20,14 +20,14 @@
 use crate::connection::{address_of, ConsumerConnection};
 use crate::glow::{self, Element, Kind, Value};
 use crate::provider::dotted;
-use serde_json::{json, Value as J};
+use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The max. number of elements walked. Why: a very big tree must not fill the memory.
-pub const WALK_MAX: usize = 50_000;
-/// The max. time of a walk. Why: a slow provider must not keep the test for ever.
+/// The largest number of elements walked. Why: a very big tree must not fill the memory.
+pub const WALK_MAXIMUM: usize = 50_000;
+/// The longest time of a walk. Why: a slow provider must not keep the test for ever.
 pub const WALK_TIME: Duration = Duration::from_secs(90);
 /// A directory that has no answer in this time is late. Why: a node with no children can send nothing.
 pub const ANSWER_TIME: Duration = Duration::from_secs(5);
@@ -49,14 +49,14 @@ pub struct Check {
 }
 
 impl Check {
-    /// Gives the check as JSON. Why: GET /api/ember sends the checks.
-    fn json(&self) -> J {
+    /// Gives the check as JSON (JavaScript Object Notation). Why: GET /api/ember sends the checks.
+    fn json(&self) -> JsonValue {
         json!({"name": self.name, "grade": match self.grade { Grade::Pass => "pass", Grade::Warn => "warn", Grade::Fail => "fail" }, "detail": self.detail})
     }
 }
 
 /// Gives a check. Why: a short form for the many checks.
-fn ck(name: &'static str, grade: Grade, detail: impl Into<String>) -> Check {
+fn check(name: &'static str, grade: Grade, detail: impl Into<String>) -> Check {
     Check { name, grade, detail: detail.into() }
 }
 
@@ -75,107 +75,107 @@ fn of(problems: &[String], warn_only: bool) -> Grade {
 fn summary(problems: &[String], ok: String) -> String {
     match problems.len() {
         0 => ok,
-        n => format!("{n}: {}{}", problems.iter().take(4).cloned().collect::<Vec<_>>().join("; "), if n > 4 { " …" } else { "" }),
+        problem_count => format!("{problem_count}: {}{}", problems.iter().take(4).cloned().collect::<Vec<_>>().join("; "), if problem_count > 4 { " …" } else { "" }),
     }
 }
 
-/// Tests the provider at `addr`. Gives the checks and the tree walked.
+/// Tests the provider at `typed_address`. Gives the checks and the tree walked.
 ///
-/// Why: the user asked for an Ember+ tester. The wire tests also run it on the WBS Ember tree.
-pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
+/// Why: the user asked for an Ember+ tester. The wire tests also run it on the WBS (Ward-Beck Systems) Ember tree.
+pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     let mut out = Vec::new();
-    let t0 = Instant::now();
-    let mut c = match ConsumerConnection::open(addr, Duration::from_secs(3)) {
-        Ok(c) => c,
-        Err(e) => {
-            out.push(ck("connect", Grade::Fail, e));
+    let connect_start = Instant::now();
+    let mut consumer = match ConsumerConnection::open(typed_address, Duration::from_secs(3)) {
+        Ok(opened) => opened,
+        Err(error) => {
+            out.push(check("connect", Grade::Fail, error));
             return (out, BTreeMap::new());
         }
     };
-    out.push(ck("connect", Grade::Pass, format!("{} in {:.1} ms", address_of(addr), t0.elapsed().as_secs_f64() * 1e3)));
+    out.push(check("connect", Grade::Pass, format!("{} in {:.1} ms", address_of(typed_address), connect_start.elapsed().as_secs_f64() * 1e3)));
 
     // The keep-alive.
-    let _ = c.keepalive();
-    let t = Instant::now();
-    while c.keepalive_round_trip.is_none() && t.elapsed() < Duration::from_secs(2) {
-        if c.pump(Duration::from_millis(50)).is_err() {
+    let _ = consumer.keepalive();
+    let keepalive_start = Instant::now();
+    while consumer.keepalive_round_trip.is_none() && keepalive_start.elapsed() < Duration::from_secs(2) {
+        if consumer.pump(Duration::from_millis(50)).is_err() {
             break;
         }
     }
-    out.push(match c.keepalive_round_trip {
-        Some(d) => ck("keep-alive", Grade::Pass, format!("answered in {:.1} ms", d.as_secs_f64() * 1e3)),
-        None => ck("keep-alive", Grade::Warn, "no answer to a keep-alive request in 2 s"),
+    out.push(match consumer.keepalive_round_trip {
+        Some(round_trip) => check("keep-alive", Grade::Pass, format!("answered in {:.1} ms", round_trip.as_secs_f64() * 1e3)),
+        None => check("keep-alive", Grade::Warn, "no answer to a keep-alive request in 2 s"),
     });
 
     // The walk.
     let start = Instant::now();
     let mut gone: Option<String> = None;
-    if let Err(e) = c.get_directory(&[]) {
-        gone = Some(e);
+    if let Err(error) = consumer.get_directory(&[]) {
+        gone = Some(error);
     }
     let mut late: Vec<String> = Vec::new();
-    while gone.is_none() && start.elapsed() < WALK_TIME && c.tree.len() < WALK_MAX {
-        for p in c.unwalked() {
-            if let Err(e) = c.get_directory(&p) {
-                gone = Some(e);
+    while gone.is_none() && start.elapsed() < WALK_TIME && consumer.tree.len() < WALK_MAXIMUM {
+        for path in consumer.unwalked() {
+            if let Err(error) = consumer.get_directory(&path) {
+                gone = Some(error);
                 break;
             }
         }
-        if let Err(e) = c.pump(Duration::from_millis(50)) {
-            gone = Some(e);
+        if let Err(error) = consumer.pump(Duration::from_millis(50)) {
+            gone = Some(error);
             break;
         }
-        let waiting: Vec<Vec<u32>> = c.asked.keys().filter(|p| !c.answered.contains_key(*p)).cloned().collect();
-        let stuck: Vec<Vec<u32>> = waiting.iter().filter(|p| c.asked[*p].elapsed() > ANSWER_TIME).cloned().collect();
-        for p in &stuck {
+        let waiting: Vec<Vec<u32>> = consumer.asked.keys().filter(|path| !consumer.answered.contains_key(*path)).cloned().collect();
+        let stuck: Vec<Vec<u32>> = waiting.iter().filter(|path| consumer.asked[*path].elapsed() > ANSWER_TIME).cloned().collect();
+        for path in &stuck {
             // A node with no children can send nothing: take it as answered, and note it.
-            late.push(if p.is_empty() { "root".into() } else { dotted(p) });
-            c.answered.insert(p.clone(), ANSWER_TIME);
+            late.push(if path.is_empty() { "root".into() } else { dotted(path) });
+            consumer.answered.insert(path.clone(), ANSWER_TIME);
         }
-        if waiting.len() == stuck.len() && c.unwalked().is_empty() {
+        if waiting.len() == stuck.len() && consumer.unwalked().is_empty() {
             // A directory counts as answered when any element at or below it came, and a write of another consumer
             // can bring one before the real answer. So before the walk ends, a keep-alive goes out: a provider answers
             // in order, so each answer asked before it is in when its answer is. Then the walk looks again.
-            c.keepalive_round_trip = None;
-            if let Err(e) = c.keepalive() {
-                gone = Some(e);
+            consumer.keepalive_round_trip = None;
+            if let Err(error) = consumer.keepalive() {
+                gone = Some(error);
                 break;
             }
-            let t = Instant::now();
-            while gone.is_none() && c.keepalive_round_trip.is_none() && t.elapsed() < ANSWER_TIME {
-                if let Err(e) = c.pump(Duration::from_millis(50)) {
-                    gone = Some(e);
+            let keepalive_start = Instant::now();
+            while gone.is_none() && consumer.keepalive_round_trip.is_none() && keepalive_start.elapsed() < ANSWER_TIME {
+                if let Err(error) = consumer.pump(Duration::from_millis(50)) {
+                    gone = Some(error);
                 }
             }
-            if c.unwalked().is_empty() {
+            if consumer.unwalked().is_empty() {
                 break;
             }
         }
     }
-    let walk_ms = start.elapsed().as_secs_f64() * 1e3;
-    let root_ok = c.answered.get(&Vec::new()).filter(|d| **d < ANSWER_TIME);
-    out.push(match (root_ok, c.tree.keys().any(|p| p.len() == 1)) {
-        (Some(d), true) => ck("root", Grade::Pass, format!("{} top-level elements in {:.1} ms", c.tree.keys().filter(|p| p.len() == 1).count(), d.as_secs_f64() * 1e3)),
-        (Some(_), false) => ck("root", Grade::Fail, "the root answered with nothing in it"),
-        (None, _) => ck("root", Grade::Fail, gone.clone().unwrap_or_else(|| "GetDirectory on the root not answered".into())),
+    let walk_milliseconds = start.elapsed().as_secs_f64() * 1e3;
+    let root_ok = consumer.answered.get(&Vec::new()).filter(|took| **took < ANSWER_TIME);
+    out.push(match (root_ok, consumer.tree.keys().any(|path| path.len() == 1)) {
+        (Some(took), true) => check("root", Grade::Pass, format!("{} top-level elements in {:.1} ms", consumer.tree.keys().filter(|path| path.len() == 1).count(), took.as_secs_f64() * 1e3)),
+        (Some(_), false) => check("root", Grade::Fail, "the root answered with nothing in it"),
+        (None, _) => check("root", Grade::Fail, gone.clone().unwrap_or_else(|| "GetDirectory on the root not answered".into())),
     });
 
-    out.push(ck(
+    out.push(check(
         "framing",
-        if c.decoder.checksum_errors + c.decoder.bad_frames > 0 { Grade::Fail } else { Grade::Pass },
-        format!("{} frames, {} CRC errors, {} broken, {} multi-packet messages", c.decoder.frames, c.decoder.checksum_errors, c.decoder.bad_frames, c.decoder.multi_packet),
+        if consumer.decoder.checksum_errors + consumer.decoder.bad_frames > 0 { Grade::Fail } else { Grade::Pass },
+        format!("{} frames, {} CRC errors, {} broken, {} multi-packet messages", consumer.decoder.frames, consumer.decoder.checksum_errors, consumer.decoder.bad_frames, consumer.decoder.multi_packet),
     ));
-    out.push(ck("decode", of(&c.decode_errors, false), summary(&c.decode_errors, format!("{} messages, all Glow", c.messages))));
+    out.push(check("decode", of(&consumer.decode_errors, false), summary(&consumer.decode_errors, format!("{} messages, all Glow", consumer.messages))));
 
-    let slowest = c.answered.iter().filter(|(p, _)| !late.contains(&dotted(p))).max_by_key(|(_, d)| **d);
-    let nodes = c.tree.values().filter(|e| e.kind == Kind::Node).count();
-    let mut walk = format!("{} elements, {nodes} nodes, in {walk_ms:.0} ms", c.tree.len());
-    if let Some((p, d)) = slowest {
-        walk += &format!("; slowest {} ms at {}", (d.as_secs_f64() * 1e3).round(), if p.is_empty() { "root".into() } else { dotted(p) });
+    let slowest = consumer.answered.iter().filter(|(path, _)| !late.contains(&dotted(path))).max_by_key(|(_, took)| **took);
+    let nodes = consumer.tree.values().filter(|element| element.kind == Kind::Node).count();
+    let mut walk = format!("{} elements, {nodes} nodes, in {walk_milliseconds:.0} ms", consumer.tree.len());
+    if let Some((path, took)) = slowest {
+        walk += &format!("; slowest {} ms at {}", (took.as_secs_f64() * 1e3).round(), if path.is_empty() { "root".into() } else { dotted(path) });
     }
     let grade = if gone.is_some() {
         Grade::Fail
-    } else if c.tree.len() >= WALK_MAX || start.elapsed() >= WALK_TIME {
+    } else if consumer.tree.len() >= WALK_MAXIMUM || start.elapsed() >= WALK_TIME {
         walk += " (stopped: too big)";
         Grade::Warn
     } else if !late.is_empty() {
@@ -184,12 +184,12 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     } else {
         Grade::Pass
     };
-    if let Some(g) = &gone {
-        walk += &format!("; connection lost: {g}");
+    if let Some(reason) = &gone {
+        walk += &format!("; connection lost: {reason}");
     }
-    out.push(ck("walk", grade, walk));
-    out.extend(check_tree(&c.tree));
-    (out, c.tree)
+    out.push(check("walk", grade, walk));
+    out.extend(check_tree(&consumer.tree));
+    (out, consumer.tree)
 }
 
 /// Gives the checks of a walked tree: numbers, parameters, matrices and functions.
@@ -198,118 +198,118 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
 pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     let mut out = Vec::new();
     // Numbers and identifiers.
-    let mut p = Vec::new();
+    let mut problems = Vec::new();
     let mut ids: BTreeMap<(Vec<u32>, String), Vec<u32>> = BTreeMap::new();
-    for e in tree.values() {
-        match &e.identifier {
-            None => p.push(format!("{} has no identifier", dotted(&e.path))),
+    for element in tree.values() {
+        match &element.identifier {
+            None => problems.push(format!("{} has no identifier", dotted(&element.path))),
             Some(id) => {
-                let parent = e.path[..e.path.len().saturating_sub(1)].to_vec();
-                if let Some(other) = ids.insert((parent, id.clone()), e.path.clone()) {
-                    p.push(format!("{} and {} are both \"{id}\"", dotted(&other), dotted(&e.path)));
+                let parent = element.path[..element.path.len().saturating_sub(1)].to_vec();
+                if let Some(other) = ids.insert((parent, id.clone()), element.path.clone()) {
+                    problems.push(format!("{} and {} are both \"{id}\"", dotted(&other), dotted(&element.path)));
                 }
             }
         }
     }
-    out.push(ck("numbers", of(&p, true), summary(&p, format!("{} paths, each identified once among its siblings", tree.len()))));
+    out.push(check("numbers", of(&problems, true), summary(&problems, format!("{} paths, each identified once among its siblings", tree.len()))));
 
     // Parameters.
-    let mut p = Vec::new();
-    let mut n = 0;
-    for e in tree.values().filter(|e| e.kind == Kind::Parameter) {
-        n += 1;
-        let at = dotted(&e.path);
-        let Some(v) = &e.value else { continue };
-        let ty = e.parameter_type.unwrap_or_else(|| v.type_of());
+    let mut problems = Vec::new();
+    let mut parameter_count = 0;
+    for element in tree.values().filter(|element| element.kind == Kind::Parameter) {
+        parameter_count += 1;
+        let at = dotted(&element.path);
+        let Some(value) = &element.value else { continue };
+        let value_type = element.parameter_type.unwrap_or_else(|| value.type_of());
         let fits = matches!(
-            (ty, v),
+            (value_type, value),
             (glow::TYPE_INTEGER | glow::TYPE_ENUM, Value::Integer(_)) | (glow::TYPE_REAL, Value::Real(_) | Value::Integer(_)) | (glow::TYPE_STRING, Value::Text(_)) | (glow::TYPE_BOOLEAN, Value::Boolean(_)) | (glow::TYPE_OCTETS, Value::Octets(_)) | (glow::TYPE_TRIGGER, _) | (_, Value::Null)
         );
         if !fits {
-            p.push(format!("{at}: a {v:?} for type {ty}"));
+            problems.push(format!("{at}: a {value:?} for type {value_type}"));
             continue;
         }
-        if ty == glow::TYPE_ENUM {
-            let entries: BTreeSet<i64> = if !e.enum_map.is_empty() {
-                e.enum_map.iter().map(|x| x.1).collect()
+        if value_type == glow::TYPE_ENUM {
+            let entries: BTreeSet<i64> = if !element.enum_map.is_empty() {
+                element.enum_map.iter().map(|pair| pair.1).collect()
             } else {
-                e.enumeration.as_ref().map(|s| (0..s.split('\n').count() as i64).collect()).unwrap_or_default()
+                element.enumeration.as_ref().map(|enumeration| (0..enumeration.split('\n').count() as i64).collect()).unwrap_or_default()
             };
-            if let Value::Integer(i) = v {
+            if let Value::Integer(index) = value {
                 if entries.is_empty() {
-                    p.push(format!("{at}: an enum without entries"));
-                } else if !entries.contains(i) {
-                    p.push(format!("{at}: {i} is not one of its entries"));
+                    problems.push(format!("{at}: an enum without entries"));
+                } else if !entries.contains(index) {
+                    problems.push(format!("{at}: {index} is not one of its entries"));
                 }
             }
         }
-        let num = |v: &Value| match v {
-            Value::Integer(i) => Some(*i as f64),
-            Value::Real(r) => Some(*r),
+        let numeric = |candidate: &Value| match candidate {
+            Value::Integer(integer) => Some(*integer as f64),
+            Value::Real(real) => Some(*real),
             _ => None,
         };
-        if let (Some(x), Some(lo)) = (num(v), e.minimum.as_ref().and_then(num)) {
-            if x < lo {
-                p.push(format!("{at}: {x} under its minimum {lo}"));
+        if let (Some(number), Some(low)) = (numeric(value), element.minimum.as_ref().and_then(numeric)) {
+            if number < low {
+                problems.push(format!("{at}: {number} under its minimum {low}"));
             }
         }
-        if let (Some(x), Some(hi)) = (num(v), e.maximum.as_ref().and_then(num)) {
-            if x > hi {
-                p.push(format!("{at}: {x} over its maximum {hi}"));
+        if let (Some(number), Some(high)) = (numeric(value), element.maximum.as_ref().and_then(numeric)) {
+            if number > high {
+                problems.push(format!("{at}: {number} over its maximum {high}"));
             }
         }
     }
-    out.push(ck("parameters", of(&p, false), summary(&p, format!("{n} parameters, each value its type and in range"))));
+    out.push(check("parameters", of(&problems, false), summary(&problems, format!("{parameter_count} parameters, each value its type and in range"))));
 
     // Matrices.
-    let mut p = Vec::new();
-    let mut n = 0;
-    for e in tree.values().filter(|e| e.kind == Kind::Matrix) {
-        n += 1;
-        let at = dotted(&e.path);
-        let ts: BTreeSet<u32> = e.targets.clone().unwrap_or_default().into_iter().collect();
-        let ss: BTreeSet<u32> = e.sources.clone().unwrap_or_default().into_iter().collect();
-        if e.addressing_mode == Some(1) || e.targets.is_some() {
-            if let Some(tc) = e.target_count.filter(|tc| e.targets.is_some() && *tc as usize != ts.len()) {
-                p.push(format!("{at}: targetCount {tc}, {} targets listed", ts.len()));
+    let mut problems = Vec::new();
+    let mut matrix_count = 0;
+    for element in tree.values().filter(|element| element.kind == Kind::Matrix) {
+        matrix_count += 1;
+        let at = dotted(&element.path);
+        let targets: BTreeSet<u32> = element.targets.clone().unwrap_or_default().into_iter().collect();
+        let sources: BTreeSet<u32> = element.sources.clone().unwrap_or_default().into_iter().collect();
+        if element.addressing_mode == Some(1) || element.targets.is_some() {
+            if let Some(counted) = element.target_count.filter(|counted| element.targets.is_some() && *counted as usize != targets.len()) {
+                problems.push(format!("{at}: targetCount {counted}, {} targets listed", targets.len()));
             }
-            if let Some(sc) = e.source_count.filter(|sc| e.sources.is_some() && *sc as usize != ss.len()) {
-                p.push(format!("{at}: sourceCount {sc}, {} sources listed", ss.len()));
+            if let Some(counted) = element.source_count.filter(|counted| element.sources.is_some() && *counted as usize != sources.len()) {
+                problems.push(format!("{at}: sourceCount {counted}, {} sources listed", sources.len()));
             }
         }
-        let linear = e.addressing_mode.unwrap_or(0) == 0 && e.targets.is_none();
-        for c in &e.connections {
-            let t_ok = if linear { e.target_count.is_none_or(|tc| (c.target as i64) < tc) } else { ts.contains(&c.target) };
-            if !t_ok {
-                p.push(format!("{at}: a connection to target {} it does not have", c.target));
+        let linear = element.addressing_mode.unwrap_or(0) == 0 && element.targets.is_none();
+        for connection in &element.connections {
+            let target_known = if linear { element.target_count.is_none_or(|counted| (connection.target as i64) < counted) } else { targets.contains(&connection.target) };
+            if !target_known {
+                problems.push(format!("{at}: a connection to target {} it does not have", connection.target));
             }
-            for s in &c.sources {
-                let s_ok = if linear { e.source_count.is_none_or(|sc| (*s as i64) < sc) } else { ss.contains(s) };
-                if !s_ok {
-                    p.push(format!("{at}: target {} from source {s} it does not have", c.target));
+            for source in &connection.sources {
+                let source_known = if linear { element.source_count.is_none_or(|counted| (*source as i64) < counted) } else { sources.contains(source) };
+                if !source_known {
+                    problems.push(format!("{at}: target {} from source {source} it does not have", connection.target));
                 }
             }
-            if e.matrix_type == Some(glow::ONE_TO_MANY) && c.sources.len() > 1 {
-                p.push(format!("{at}: oneToN, but target {} has {} sources", c.target, c.sources.len()));
+            if element.matrix_type == Some(glow::ONE_TO_MANY) && connection.sources.len() > 1 {
+                problems.push(format!("{at}: oneToN, but target {} has {} sources", connection.target, connection.sources.len()));
             }
         }
-        for (base, _) in &e.labels {
+        for (base, _) in &element.labels {
             if !tree.contains_key(base) {
-                p.push(format!("{at}: labels at {} not in the tree", dotted(base)));
+                problems.push(format!("{at}: labels at {} not in the tree", dotted(base)));
             }
         }
     }
-    out.push(ck("matrices", of(&p, false), summary(&p, format!("{n} matrices, every connection between a target and sources they have"))));
+    out.push(check("matrices", of(&problems, false), summary(&problems, format!("{matrix_count} matrices, every connection between a target and sources they have"))));
 
     // Functions.
-    let mut p = Vec::new();
-    let fs: Vec<&Element> = tree.values().filter(|e| e.kind == Kind::Function).collect();
-    for f in &fs {
-        if f.arguments.is_none() && f.result.is_none() {
-            p.push(format!("{}: arguments and result not described", dotted(&f.path)));
+    let mut problems = Vec::new();
+    let functions: Vec<&Element> = tree.values().filter(|element| element.kind == Kind::Function).collect();
+    for function in &functions {
+        if function.arguments.is_none() && function.result.is_none() {
+            problems.push(format!("{}: arguments and result not described", dotted(&function.path)));
         }
     }
-    out.push(ck("functions", of(&p, true), summary(&p, format!("{} functions, each described", fs.len()))));
+    out.push(check("functions", of(&problems, true), summary(&problems, format!("{} functions, each described", functions.len()))));
     out
 }
 
@@ -320,65 +320,65 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
 /// Why: the face shows the last test until the next one.
 #[derive(Default)]
 struct Last {
-    addr: String,
+    address: String,
     running: bool,
     started: f64,
-    took_ms: f64,
+    took_milliseconds: f64,
     checks: Vec<Check>,
     elements: usize,
 }
 
-/// Locks the last test. Why: the test thread writes it, and the API reads it.
+/// Locks the last test. Why: the test thread writes it, and the API (Application Programming Interface) reads it.
 fn last() -> MutexGuard<'static, Last> {
-    static L: OnceLock<Mutex<Last>> = OnceLock::new();
-    L.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+    static LAST: OnceLock<Mutex<Last>> = OnceLock::new();
+    LAST.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Tests `addr` in a thread (one test at a time). Why: a test takes up to 90 s; the API must answer at once.
-pub fn start(addr: &str) -> Result<(), String> {
-    let addr = address_of(addr);
+/// Tests `typed_address` in a thread (one test at a time). Why: a test takes up to 90 seconds; the API must answer at once.
+pub fn start(typed_address: &str) -> Result<(), String> {
+    let address = address_of(typed_address);
     {
-        let mut l = last();
-        if l.running {
-            return Err(format!("a test of {} is running", l.addr));
+        let mut last_test = last();
+        if last_test.running {
+            return Err(format!("a test of {} is running", last_test.address));
         }
-        *l = Last { addr: addr.clone(), running: true, started: wbs_common::now_f64(), ..Default::default() };
+        *last_test = Last { address: address.clone(), running: true, started: wbs_common::now_f64(), ..Default::default() };
     }
-    crate::event(format!("test of {addr} started"));
+    crate::event(format!("test of {address} started"));
     std::thread::Builder::new()
         .name("ember-test".into())
         .spawn(move || {
-            let t = Instant::now();
-            let (checks, tree) = run(&addr);
-            let fails = checks.iter().filter(|c| c.grade == Grade::Fail).count();
-            crate::event(format!("test of {addr}: {}", if fails == 0 { "PASS".to_string() } else { format!("{fails} FAIL") }));
-            let mut l = last();
-            l.running = false;
-            l.took_ms = t.elapsed().as_secs_f64() * 1e3;
-            l.checks = checks;
-            l.elements = tree.len();
+            let started_at = Instant::now();
+            let (checks, tree) = run(&address);
+            let fails = checks.iter().filter(|check| check.grade == Grade::Fail).count();
+            crate::event(format!("test of {address}: {}", if fails == 0 { "PASS".to_string() } else { format!("{fails} FAIL") }));
+            let mut last_test = last();
+            last_test.running = false;
+            last_test.took_milliseconds = started_at.elapsed().as_secs_f64() * 1e3;
+            last_test.checks = checks;
+            last_test.elements = tree.len();
         })
         .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|error| error.to_string())
 }
 
 /// Gives the last test for GET /api/ember, with a verdict (running, fail, warn, pass). Null before the first test.
 ///
 /// Why: the face shows the test.
-pub fn status() -> J {
-    let l = last();
-    if l.addr.is_empty() {
-        return J::Null;
+pub fn status() -> JsonValue {
+    let last_test = last();
+    if last_test.address.is_empty() {
+        return JsonValue::Null;
     }
-    let verdict = if l.running {
+    let verdict = if last_test.running {
         "running"
-    } else if l.checks.iter().any(|c| c.grade == Grade::Fail) {
+    } else if last_test.checks.iter().any(|check| check.grade == Grade::Fail) {
         "fail"
-    } else if l.checks.iter().any(|c| c.grade == Grade::Warn) {
+    } else if last_test.checks.iter().any(|check| check.grade == Grade::Warn) {
         "warn"
     } else {
         "pass"
     };
-    json!({"addr": l.addr, "running": l.running, "started": l.started, "took_ms": l.took_ms.round(), "verdict": verdict,
-           "elements": l.elements, "checks": l.checks.iter().map(Check::json).collect::<Vec<_>>()})
+    json!({"addr": last_test.address, "running": last_test.running, "started": last_test.started, "took_ms": last_test.took_milliseconds.round(), "verdict": verdict,
+           "elements": last_test.elements, "checks": last_test.checks.iter().map(Check::json).collect::<Vec<_>>()})
 }
