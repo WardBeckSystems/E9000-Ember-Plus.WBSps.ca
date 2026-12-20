@@ -129,7 +129,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
             while let Ok(a) = rx.try_recv() {
                 match a {
                     Ask::Set(p, v) => {
-                        let t = c.tree.get(&p).and_then(|e| e.ptype);
+                        let t = c.tree.get(&p).and_then(|e| e.parameter_type);
                         let enum_names: Vec<(String, i64)> = c.tree.get(&p).map(|e| e.enum_map.clone()).unwrap_or_default();
                         // The face can give an enum by its name.
                         let v = match (&v, enum_names.is_empty()) {
@@ -141,7 +141,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
                     }
                     Ask::Connect(p, t, s, op) => c.connect(&p, t, &s, op)?,
                     Ask::Invoke(p, args) => {
-                        let types: Vec<i64> = c.tree.get(&p).and_then(|e| e.args.clone()).unwrap_or_default().iter().map(|a| a.0).collect();
+                        let types: Vec<i64> = c.tree.get(&p).and_then(|e| e.arguments.clone()).unwrap_or_default().iter().map(|a| a.0).collect();
                         let vals: Vec<Value> = args.iter().enumerate().filter_map(|(i, a)| Value::from_json(a, types.get(i).copied())).collect();
                         let id = c.invoke(&p, &vals)?;
                         pending.insert(id, p);

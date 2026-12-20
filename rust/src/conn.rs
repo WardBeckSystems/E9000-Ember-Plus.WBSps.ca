@@ -174,7 +174,7 @@ impl Conn {
         macro_rules! over {
             ($($f:ident),*) => { $( if e.$f.is_some() { old.$f = e.$f.clone(); } )* };
         }
-        over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, ptype, matrix_type, addressing_mode, target_count, source_count, max_total, max_per_target, targets, sources, args, result);
+        over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, parameter_type, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
         if !e.enum_map.is_empty() {
             old.enum_map = e.enum_map.clone();
         }

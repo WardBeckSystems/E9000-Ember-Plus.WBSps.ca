@@ -277,9 +277,9 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
         let target = o.get("target").and_then(|v| v.as_u64()).ok_or("connect needs target")? as u32;
         let sources: Vec<u32> = o.get("sources").and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_u64().map(|n| n as u32)).collect()).unwrap_or_default();
         let op = match o.get("operation").and_then(|v| v.as_str()).unwrap_or("absolute") {
-            "connect" => glow::OP_CONNECT,
-            "disconnect" => glow::OP_DISCONNECT,
-            _ => glow::OP_ABSOLUTE,
+            "connect" => glow::OPERATION_CONNECT,
+            "disconnect" => glow::OPERATION_DISCONNECT,
+            _ => glow::OPERATION_ABSOLUTE,
         };
         viewer::ask(viewer::Ask::Connect(path_of(o)?, target, sources, op))?;
     } else if let Some(o) = obj("invoke") {

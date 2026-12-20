@@ -220,22 +220,22 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
         n += 1;
         let at = dotted(&e.path);
         let Some(v) = &e.value else { continue };
-        let ty = e.ptype.unwrap_or_else(|| v.type_of());
+        let ty = e.parameter_type.unwrap_or_else(|| v.type_of());
         let fits = matches!(
             (ty, v),
-            (glow::T_INTEGER | glow::T_ENUM, Value::Int(_)) | (glow::T_REAL, Value::Real(_) | Value::Int(_)) | (glow::T_STRING, Value::Str(_)) | (glow::T_BOOLEAN, Value::Bool(_)) | (glow::T_OCTETS, Value::Octets(_)) | (glow::T_TRIGGER, _) | (_, Value::Null)
+            (glow::TYPE_INTEGER | glow::TYPE_ENUM, Value::Integer(_)) | (glow::TYPE_REAL, Value::Real(_) | Value::Integer(_)) | (glow::TYPE_STRING, Value::Text(_)) | (glow::TYPE_BOOLEAN, Value::Boolean(_)) | (glow::TYPE_OCTETS, Value::Octets(_)) | (glow::TYPE_TRIGGER, _) | (_, Value::Null)
         );
         if !fits {
             p.push(format!("{at}: a {v:?} for type {ty}"));
             continue;
         }
-        if ty == glow::T_ENUM {
+        if ty == glow::TYPE_ENUM {
             let entries: BTreeSet<i64> = if !e.enum_map.is_empty() {
                 e.enum_map.iter().map(|x| x.1).collect()
             } else {
                 e.enumeration.as_ref().map(|s| (0..s.split('\n').count() as i64).collect()).unwrap_or_default()
             };
-            if let Value::Int(i) = v {
+            if let Value::Integer(i) = v {
                 if entries.is_empty() {
                     p.push(format!("{at}: an enum without entries"));
                 } else if !entries.contains(i) {
@@ -244,7 +244,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
             }
         }
         let num = |v: &Value| match v {
-            Value::Int(i) => Some(*i as f64),
+            Value::Integer(i) => Some(*i as f64),
             Value::Real(r) => Some(*r),
             _ => None,
         };
@@ -289,7 +289,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
                     p.push(format!("{at}: target {} from source {s} it does not have", c.target));
                 }
             }
-            if e.matrix_type == Some(glow::ONE_TO_N) && c.sources.len() > 1 {
+            if e.matrix_type == Some(glow::ONE_TO_MANY) && c.sources.len() > 1 {
                 p.push(format!("{at}: oneToN, but target {} has {} sources", c.target, c.sources.len()));
             }
         }
@@ -305,7 +305,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     let mut p = Vec::new();
     let fs: Vec<&Element> = tree.values().filter(|e| e.kind == Kind::Function).collect();
     for f in &fs {
-        if f.args.is_none() && f.result.is_none() {
+        if f.arguments.is_none() && f.result.is_none() {
             p.push(format!("{}: arguments and result not described", dotted(&f.path)));
         }
     }

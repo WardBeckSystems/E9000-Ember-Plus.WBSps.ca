@@ -203,7 +203,7 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
 fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeSet<Vec<u32>>, seen: &mut BTreeMap<Vec<u32>, Element>) -> Result<(), String> {
     for it in items {
         match it {
-            Item::Command { path, cmd: glow::GET_DIRECTORY, .. } => {
+            Item::Command { path, command_number: glow::GET_DIRECTORY, .. } => {
                 match directory(tree, &path) {
                     Some((b, els)) => {
                         for e in els {
@@ -218,15 +218,15 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
                     None => send(s, &glow::root(Vec::new()))?,
                 }
             }
-            Item::Command { path, cmd: glow::SUBSCRIBE, .. } => {
+            Item::Command { path, command_number: glow::SUBSCRIBE, .. } => {
                 if watched.len() < MAX_WATCHED {
                     watched.insert(path);
                 }
             }
-            Item::Command { path, cmd: glow::UNSUBSCRIBE, .. } => {
+            Item::Command { path, command_number: glow::UNSUBSCRIBE, .. } => {
                 watched.remove(&path);
             }
-            Item::Command { path, cmd: glow::INVOKE, invocation, .. } => {
+            Item::Command { path, command_number: glow::INVOKE, invocation, .. } => {
                 let (id, args) = invocation.unwrap_or((0, Vec::new()));
                 let r = tree.invoke(&path, &args);
                 if let Err(e) = &r {
@@ -236,7 +236,7 @@ fn handle(s: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeS
                 }
                 let (ok, v) = match r {
                     Ok(v) => (true, v),
-                    Err(e) => (false, vec![glow::Value::Str(e)]),
+                    Err(e) => (false, vec![glow::Value::Text(e)]),
                 };
                 send(s, &glow::invocation_result(id, ok, &v))?;
             }

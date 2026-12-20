@@ -116,12 +116,12 @@ fn a_consumer_sets_connects_and_invokes_under_control_only() {
     let mut c = Conn::open(&addr, Duration::from_secs(2)).unwrap();
     c.get_directory(&[1, 2, 2]).unwrap();
     until(&mut c, |c| c.tree.contains_key(&vec![1, 2, 2, 5]));
-    c.set(&[1, 2, 2, 6], Value::Int(0)).unwrap();
+    c.set(&[1, 2, 2, 6], Value::Integer(0)).unwrap();
     until(&mut c, |_| !fake.sets.lock().unwrap().is_empty());
     assert_eq!(fake.sets.lock().unwrap()[0].0, "timer/a/mode");
-    c.connect(&[1, 3, 1], 2, &[2], glow::OP_CONNECT).unwrap();
+    c.connect(&[1, 3, 1], 2, &[2], glow::OPERATION_CONNECT).unwrap();
     until(&mut c, |c| c.tree.get(&vec![1, 3, 1]).is_some_and(|m| m.connections.iter().any(|x| x.target == 2 && x.sources == vec![2])));
-    let id = c.invoke(&[1, 2, 2, 4, 5], &[Value::Str("{\"go\": 1}".into())]).unwrap();
+    let id = c.invoke(&[1, 2, 2, 4, 5], &[Value::Text("{\"go\": 1}".into())]).unwrap();
     until(&mut c, |c| c.results.contains_key(&id));
     assert!(c.results[&id].0);
     assert!(fake.posts.lock().unwrap().iter().any(|(p, b)| p == "/api/timer" && b["go"] == 1));
