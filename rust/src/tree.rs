@@ -23,7 +23,7 @@
 //! protocol (user, 2026-12-17: "control protocols only pass on real data not data from others", "none contain
 //! eachothers"; wbs_plugin::PROTOCOLS).
 //!
-//! Writes (a parameter's value, a matrix connection, a function) occur only while CONTROL is on (off by default).
+//! Writes (a parameter's value, a matrix connection, a function) occur only while CONTROL is on (on by default; a saved choice wins).
 //! Each write goes through the module's own POST. Nothing named for one broadcaster's set is in the tree (user,
 //! 2026-12-12: "BE SURE to not use the name CBC in this transmitter and ember receiver"). Such a module, path, label
 //! or value is left out (`clean`, `scrub`).

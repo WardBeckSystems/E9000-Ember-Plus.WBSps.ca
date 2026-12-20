@@ -16,7 +16,7 @@ const EVENTS: usize = 100;
 ///
 /// Why: the API, the provider and the viewer read and change it under one lock.
 pub(crate) struct State {
-    /// Writes from consumers are permitted (off by default).
+    /// Writes from consumers are permitted (on by default; a saved choice wins).
     pub control: bool,
     /// Announce the WBS (Ward-Beck Systems) Ember tree on Bonjour.
     pub advertise: bool,
@@ -33,13 +33,13 @@ fn save_path() -> std::path::PathBuf {
 
 /// Locks the state. The first call reads ember.json. A poisoned lock still gives the state.
 ///
-/// Why: each part of the module uses the same state. The defaults are CONTROL off and the announcement on.
+/// Why: each part of the module uses the same state. The defaults are CONTROL on and the announcement on; a saved choice wins.
 pub(crate) fn state() -> MutexGuard<'static, State> {
     static STATE: OnceLock<Mutex<State>> = OnceLock::new();
     STATE.get_or_init(|| {
         let saved: Value = std::fs::read_to_string(save_path()).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
         Mutex::new(State {
-            control: saved["control"].as_bool().unwrap_or(false),
+            control: saved["control"].as_bool().unwrap_or(true),
             advertise: saved["advertise"].as_bool().unwrap_or(true),
             manual: saved["manual"].as_array().map(|list| list.iter().filter_map(|item| item.as_str().map(String::from)).collect()).unwrap_or_default(),
             events: VecDeque::new(),

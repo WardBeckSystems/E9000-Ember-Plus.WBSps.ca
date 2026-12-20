@@ -7,7 +7,7 @@
 //!
 //! Transmitter (provider.rs, tree.rs, tap.rs): the WBS Ember tree, an Ember+ provider on TCP (Transmission Control Protocol) :9000 (WBS_EMBER_PORT).
 //! It holds each Tap module as its NMOS (Networked Media Open Specifications) IS-12 device with its objects by oid, and the router as a matrix (just the
-//! modules: no protocol, no other node). Consumers can write only while CONTROL is on (off by default). The tree
+//! modules: no protocol, no other node). Consumers can write only while CONTROL is on (on by default). The tree
 //! is announced as `_ember._tcp` (Bonjour) while the install profile announces. Else, it is served on this machine
 //! only (127.0.0.1).
 //!

@@ -49,7 +49,7 @@ Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Bec
 **E9000 Ember+ Node**
 
 1. PUSH ADVERTISE until it lights: controllers see it.
-2. PUSH CONTROL to let others set values.
+2. WATCH CONTROL lit (on by default): others may set values. PUSH it for read only.
 3. TYPE a provider address in the box.
 4. PUSH ADD to open it.
 5. WATCH the port. The count shows who reads.
@@ -486,7 +486,7 @@ this machine only (127.0.0.1). The provider builds the tree from the Tap as it i
   object has the same number in both.
 - The provider reads a directory that a consumer asked for (or a subscription) again each 1 s while the consumer stays
   connected. It sends only what changed. A write goes to each consumer at once.
-- **CONTROL** is off by default. While it is off, a set gets the value as it is, an invocation fails, and a
+- **CONTROL** is on by default (a choice saved in `ember.json` wins). While it is off, a set gets the value as it is, an invocation fails, and a
   connection is refused. While it is on, each write goes through the module's own POST.
 - The tree leaves out each module, path, label and value with one broadcaster's name (user, 2026-12-12: "BE SURE to
   not use the name CBC in this transmitter and ember receiver"; `tree::clean`, `tree::scrub`). A test walks the
