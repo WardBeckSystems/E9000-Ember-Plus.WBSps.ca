@@ -51,7 +51,7 @@ fn modules() -> Vec<Module> {
                 version: env!("CARGO_PKG_VERSION").into(),
                 href: wbs_nmos_model::href(name),
                 endpoints: if wbs_plugin::endpoints_served(name) { p.endpoints().into_iter().map(|e| (e.path, e.get, e.post)).collect() } else { Vec::new() },
-                params: params.iter().filter(|e| e.param.module == name).map(|e| e.param.clone()).collect(),
+                parameters: params.iter().filter(|e| e.param.module == name).map(|e| e.param.clone()).collect(),
             }
         })
         .collect()
@@ -141,10 +141,10 @@ impl Source for TapSource {
     fn value_of(&self, path: &str) -> Option<Result<J, String>> {
         quick_get(path)
     }
-    fn param_value(&self, path: &str) -> J {
+    fn parameter_value(&self, path: &str) -> J {
         wbs_plugin::params::value(path)
     }
-    fn param_set(&self, path: &str, value: &J) -> Result<J, String> {
+    fn parameter_set(&self, path: &str, value: &J) -> Result<J, String> {
         wbs_plugin::params::set(path, value)
     }
     fn control(&self) -> bool {
