@@ -252,7 +252,7 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
         announce();
         event(format!("WBS Ember tree {}", if on { "announced" } else { "withdrawn" }));
     } else if let Some(a) = body.get("add").and_then(|v| v.as_str()) {
-        let a = conn::addr_of(a);
+        let a = conn::address_of(a);
         if a.contains(char::is_whitespace) || !tree::clean(&a) {
             return Err("host:port".into());
         }

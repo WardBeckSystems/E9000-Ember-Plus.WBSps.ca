@@ -17,7 +17,7 @@
 //!                base paths of the labels are in the tree
 //!   functions    their arguments and results are described
 
-use crate::conn::{addr_of, Conn};
+use crate::conn::{address_of, ConsumerConnection};
 use crate::glow::{self, Element, Kind, Value};
 use crate::provider::dotted;
 use serde_json::{json, Value as J};
@@ -85,24 +85,24 @@ fn summary(problems: &[String], ok: String) -> String {
 pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     let mut out = Vec::new();
     let t0 = Instant::now();
-    let mut c = match Conn::open(addr, Duration::from_secs(3)) {
+    let mut c = match ConsumerConnection::open(addr, Duration::from_secs(3)) {
         Ok(c) => c,
         Err(e) => {
             out.push(ck("connect", Grade::Fail, e));
             return (out, BTreeMap::new());
         }
     };
-    out.push(ck("connect", Grade::Pass, format!("{} in {:.1} ms", addr_of(addr), t0.elapsed().as_secs_f64() * 1e3)));
+    out.push(ck("connect", Grade::Pass, format!("{} in {:.1} ms", address_of(addr), t0.elapsed().as_secs_f64() * 1e3)));
 
     // The keep-alive.
     let _ = c.keepalive();
     let t = Instant::now();
-    while c.keepalive_rtt.is_none() && t.elapsed() < Duration::from_secs(2) {
+    while c.keepalive_round_trip.is_none() && t.elapsed() < Duration::from_secs(2) {
         if c.pump(Duration::from_millis(50)).is_err() {
             break;
         }
     }
-    out.push(match c.keepalive_rtt {
+    out.push(match c.keepalive_round_trip {
         Some(d) => ck("keep-alive", Grade::Pass, format!("answered in {:.1} ms", d.as_secs_f64() * 1e3)),
         None => ck("keep-alive", Grade::Warn, "no answer to a keep-alive request in 2 s"),
     });
@@ -136,13 +136,13 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
             // A directory counts as answered when any element at or below it came, and a write of another consumer
             // can bring one before the real answer. So before the walk ends, a keep-alive goes out: a provider answers
             // in order, so each answer asked before it is in when its answer is. Then the walk looks again.
-            c.keepalive_rtt = None;
+            c.keepalive_round_trip = None;
             if let Err(e) = c.keepalive() {
                 gone = Some(e);
                 break;
             }
             let t = Instant::now();
-            while gone.is_none() && c.keepalive_rtt.is_none() && t.elapsed() < ANSWER_TIME {
+            while gone.is_none() && c.keepalive_round_trip.is_none() && t.elapsed() < ANSWER_TIME {
                 if let Err(e) = c.pump(Duration::from_millis(50)) {
                     gone = Some(e);
                 }
@@ -162,8 +162,8 @@ pub fn run(addr: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
 
     out.push(ck(
         "framing",
-        if c.dec.checksum_errors + c.dec.bad_frames > 0 { Grade::Fail } else { Grade::Pass },
-        format!("{} frames, {} CRC errors, {} broken, {} multi-packet messages", c.dec.frames, c.dec.checksum_errors, c.dec.bad_frames, c.dec.multi_packet),
+        if c.decoder.checksum_errors + c.decoder.bad_frames > 0 { Grade::Fail } else { Grade::Pass },
+        format!("{} frames, {} CRC errors, {} broken, {} multi-packet messages", c.decoder.frames, c.decoder.checksum_errors, c.decoder.bad_frames, c.decoder.multi_packet),
     ));
     out.push(ck("decode", of(&c.decode_errors, false), summary(&c.decode_errors, format!("{} messages, all Glow", c.messages))));
 
@@ -336,7 +336,7 @@ fn last() -> MutexGuard<'static, Last> {
 
 /// Tests `addr` in a thread (one test at a time). Why: a test takes up to 90 s; the API must answer at once.
 pub fn start(addr: &str) -> Result<(), String> {
-    let addr = addr_of(addr);
+    let addr = address_of(addr);
     {
         let mut l = last();
         if l.running {

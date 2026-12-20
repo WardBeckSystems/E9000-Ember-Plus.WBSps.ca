@@ -5,7 +5,7 @@
 //! Why a separate file: these tests use the socket, the provider, the tester and the fake source together. They are
 //! not the unit tests of one file.
 
-use crate::conn::Conn;
+use crate::conn::ConsumerConnection;
 use crate::glow::{self, Item, Kind, Value};
 use crate::s101::{Decoder, Message};
 use crate::tester::{self, Grade};
@@ -87,7 +87,7 @@ fn the_walk_is_whole_while_another_consumer_writes() {
 }
 
 /// Reads until `what` is true, max. 5 s. Why: the answers come over the socket some time later.
-fn until(c: &mut Conn, what: impl Fn(&Conn) -> bool) {
+fn until(c: &mut ConsumerConnection, what: impl Fn(&ConsumerConnection) -> bool) {
     let t = Instant::now();
     while !what(c) {
         assert!(t.elapsed() < Duration::from_secs(5), "timed out");
@@ -100,7 +100,7 @@ fn until(c: &mut Conn, what: impl Fn(&Conn) -> bool) {
 fn a_consumer_sets_connects_and_invokes_under_control_only() {
     let _w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
     let (addr, fake) = serve(false);
-    let mut c = Conn::open(&addr, Duration::from_secs(2)).unwrap();
+    let mut c = ConsumerConnection::open(&addr, Duration::from_secs(2)).unwrap();
     c.get_directory(&[1, 2, 2]).unwrap();
     until(&mut c, |c| c.tree.contains_key(&vec![1, 2, 2, 5]));
     c.set(&[1, 2, 2, 5], Value::Real(2.0)).unwrap();
@@ -113,7 +113,7 @@ fn a_consumer_sets_connects_and_invokes_under_control_only() {
     assert!(!c.results[&id].0);
 
     let (addr, fake) = serve(true);
-    let mut c = Conn::open(&addr, Duration::from_secs(2)).unwrap();
+    let mut c = ConsumerConnection::open(&addr, Duration::from_secs(2)).unwrap();
     c.get_directory(&[1, 2, 2]).unwrap();
     until(&mut c, |c| c.tree.contains_key(&vec![1, 2, 2, 5]));
     c.set(&[1, 2, 2, 6], Value::Integer(0)).unwrap();
@@ -173,7 +173,7 @@ fn a_taken_port_serves_when_freed() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(b.served(), Some((p, true)));
-    let mut c = Conn::open(&format!("127.0.0.1:{p}"), Duration::from_secs(2)).unwrap();
+    let mut c = ConsumerConnection::open(&format!("127.0.0.1:{p}"), Duration::from_secs(2)).unwrap();
     c.get_directory(&[]).unwrap();
     until(&mut c, |c| c.tree.contains_key(&vec![1]));
 }

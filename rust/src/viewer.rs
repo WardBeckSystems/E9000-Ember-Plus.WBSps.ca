@@ -6,7 +6,7 @@
 //! Why a separate file: the viewer is one job, apart from the tester (tester.rs) and the provider. lib.rs calls
 //! `want`, `ask`, `status`, `facts` and `parse_path`.
 
-use crate::conn::{addr_of, Conn};
+use crate::conn::{address_of, ConsumerConnection};
 use crate::glow::{Element, Kind, Value};
 use crate::provider::dotted;
 use serde_json::{json, Value as J};
@@ -66,7 +66,7 @@ pub fn parse_path(s: &str) -> Option<Vec<u32>> {
 ///
 /// Why: the face asks for this each poll. The ask keeps the provider open.
 pub fn want(addr: &str, expand: &[Vec<u32>]) {
-    let addr = addr_of(addr);
+    let addr = address_of(addr);
     let mut o = open();
     if o.addr != addr {
         o.addr = addr.clone();
@@ -95,7 +95,7 @@ pub fn ask(a: Ask) -> Result<(), String> {
 /// Why: the connection lives in this thread until the face stops asking or the provider closes.
 fn run(addr: String, rx: Receiver<Ask>) {
     let still = |o: &Open| o.addr == addr && o.asked_at.is_some_and(|t| t.elapsed() < KEEP_OPEN);
-    let mut c = match Conn::open(&addr, Duration::from_secs(3)) {
+    let mut c = match ConsumerConnection::open(&addr, Duration::from_secs(3)) {
         Ok(c) => c,
         Err(e) => {
             let mut o = open();
@@ -169,9 +169,9 @@ fn run(addr: String, rx: Receiver<Ask>) {
                 }
             }
             o.stats = json!({
-                "messages": c.messages, "bytes": c.bytes_in, "frames": c.dec.frames, "crc_errors": c.dec.checksum_errors,
-                "bad_frames": c.dec.bad_frames, "decode_errors": c.decode_errors, "elements": c.tree.len(),
-                "keepalive_ms": c.keepalive_rtt.map(|d| (d.as_secs_f64() * 1e4).round() / 10.0),
+                "messages": c.messages, "bytes": c.bytes_in, "frames": c.decoder.frames, "crc_errors": c.decoder.checksum_errors,
+                "bad_frames": c.decoder.bad_frames, "decode_errors": c.decode_errors, "elements": c.tree.len(),
+                "keepalive_ms": c.keepalive_round_trip.map(|d| (d.as_secs_f64() * 1e4).round() / 10.0),
             });
         }
     })();
@@ -198,7 +198,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
 /// Why: the face draws the tree that it has opened. Null when `addr` is not the open provider.
 pub fn status(addr: Option<&str>) -> J {
     let o = open();
-    let addr = addr.map(addr_of);
+    let addr = addr.map(address_of);
     if addr.is_none() || addr.as_deref() != Some(o.addr.as_str()) && o.state != "error" {
         return J::Null;
     }
