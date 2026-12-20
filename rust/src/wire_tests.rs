@@ -7,7 +7,7 @@
 
 use crate::conn::Conn;
 use crate::glow::{self, Item, Kind, Value};
-use crate::s101::{Decoder, Msg};
+use crate::s101::{Decoder, Message};
 use crate::tester::{self, Grade};
 use crate::tree::tests::Fake;
 use std::time::{Duration, Instant};
@@ -21,8 +21,8 @@ fn another_providers_reply_reads() {
     let bytes: Vec<u8> = FIXTURE.lines().filter(|l| !l.starts_with('#')).flat_map(|l| l.split_whitespace()).map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     let mut d = Decoder::default();
     let msgs = d.push(&bytes);
-    assert_eq!(d.crc_errors, 0);
-    let Some(Msg::Ember(p)) = msgs.first() else { panic!("no Glow message") };
+    assert_eq!(d.checksum_errors, 0);
+    let Some(Message::Ember(p)) = msgs.first() else { panic!("no Glow message") };
     let items = glow::decode(p).unwrap();
     let names: Vec<String> = items.iter().filter_map(|i| if let Item::Element(e) = i { e.identifier.clone() } else { None }).collect();
     assert_eq!(names, ["Control Surface 1", "Control Surface 2", "Control Surface 3"]);
@@ -156,7 +156,7 @@ fn an_http_post_with_frames_gets_nothing() {
     s.write_all(&frames).unwrap();
     let mut buf = [0u8; 4096];
     let n = s.read(&mut buf).unwrap();
-    assert!(n > 0 && buf[0] == crate::s101::BOF, "{n}");
+    assert!(n > 0 && buf[0] == crate::s101::BEGIN_OF_FRAME, "{n}");
 }
 
 /// A port taken at the start serves soon after it is freed (Tap #74).

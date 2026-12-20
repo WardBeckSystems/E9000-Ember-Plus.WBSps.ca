@@ -169,7 +169,7 @@ fn run(addr: String, rx: Receiver<Ask>) {
                 }
             }
             o.stats = json!({
-                "messages": c.messages, "bytes": c.bytes_in, "frames": c.dec.frames, "crc_errors": c.dec.crc_errors,
+                "messages": c.messages, "bytes": c.bytes_in, "frames": c.dec.frames, "crc_errors": c.dec.checksum_errors,
                 "bad_frames": c.dec.bad_frames, "decode_errors": c.decode_errors, "elements": c.tree.len(),
                 "keepalive_ms": c.keepalive_rtt.map(|d| (d.as_secs_f64() * 1e4).round() / 10.0),
             });

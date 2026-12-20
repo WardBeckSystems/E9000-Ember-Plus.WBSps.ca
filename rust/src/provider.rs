@@ -9,7 +9,7 @@
 //! `bind` and `serve`.
 
 use crate::glow::{self, Element, Item, Kind};
-use crate::s101::{self, Decoder, Msg};
+use crate::s101::{self, Decoder, Message};
 use crate::tree::{Source, Tree};
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, BTreeSet};
@@ -133,16 +133,16 @@ fn session(mut s: TcpStream, src: &'static dyn Source, rx: Receiver<Vec<Element>
             Ok(n) => {
                 // An Ember+ consumer starts with an S101 frame. Anything else (an HTTP POST of a web page that hides
                 // frames in its body) is closed unread: the decoder would skip the text and run the frames (Tap #68).
-                if first && buf[0] != s101::BOF {
+                if first && buf[0] != s101::BEGIN_OF_FRAME {
                     return Err(format!("not Ember+: the first byte is 0x{:02X}, not an S101 frame start; closed", buf[0]));
                 }
                 first = false;
                 last_heard = Instant::now();
                 for m in dec.push(&buf[..n]) {
                     match m {
-                        Msg::KeepaliveRequest => s.write_all(&s101::keepalive_response()).map_err(|e| e.to_string())?,
-                        Msg::KeepaliveResponse => {}
-                        Msg::Ember(p) => {
+                        Message::KeepaliveRequest => s.write_all(&s101::keepalive_response()).map_err(|e| e.to_string())?,
+                        Message::KeepaliveResponse => {}
+                        Message::Ember(p) => {
                             *requests.lock().unwrap() += 1;
                             last_request = Instant::now();
                             let items = match glow::decode(&p) {

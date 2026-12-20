@@ -1,5 +1,5 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! BER (ITU-T X.690), the part that Ember+ uses: tags of each class (high tag numbers too), definite and indefinite
+//! BER (Basic Encoding Rules) (ITU-T (International Telecommunication Union, Telecommunication sector) X.690), the part that Ember+ uses: tags of each class (high tag numbers too), definite and indefinite
 //! lengths when it reads (definite when it writes), INTEGER, REAL (binary and decimal forms), BOOLEAN, UTF8String,
 //! OCTET STRING, NULL, RELATIVE-OID, and constructed values.
 //!
@@ -26,115 +26,115 @@ pub const NULL: u32 = 5;
 pub const REAL: u32 = 9;
 /// The UNIVERSAL tag number of UTF8String.
 pub const UTF8: u32 = 12;
-/// The UNIVERSAL tag number of relative oid.
+/// The UNIVERSAL tag number of RELATIVE-OID (relative object identifier).
 pub const RELATIVE_OID: u32 = 13;
 /// The UNIVERSAL tag number of sequence.
 pub const SEQUENCE: u32 = 16;
 /// The UNIVERSAL tag number of set.
 pub const SET: u32 = 17;
 
-/// One TLV: its tag (class, number), and bytes or children. Why: Glow builds and reads each message as a TLV tree.
+/// One TLV (Type-Length-Value): its tag (class, number), and bytes or children. Why: Glow builds and reads each message as a TLV tree.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tlv {
     pub class: u8,
     pub tag: u32,
-    pub value: Val,
+    pub value: TlvValue,
 }
 
 /// The value of a TLV: primitive bytes or constructed children. Why: BER has these two forms.
 #[derive(Clone, Debug, PartialEq)]
-pub enum Val {
-    Prim(Vec<u8>),
-    Cons(Vec<Tlv>),
+pub enum TlvValue {
+    Primitive(Vec<u8>),
+    Constructed(Vec<Tlv>),
 }
 
 impl Tlv {
     /// Gives a primitive TLV. Why: the base of each value constructor.
-    pub fn prim(class: u8, tag: u32, bytes: Vec<u8>) -> Tlv {
-        Tlv { class, tag, value: Val::Prim(bytes) }
+    pub fn primitive(class: u8, tag: u32, bytes: Vec<u8>) -> Tlv {
+        Tlv { class, tag, value: TlvValue::Primitive(bytes) }
     }
     /// Gives a constructed TLV. Why: the base of each container constructor.
-    pub fn cons(class: u8, tag: u32, kids: Vec<Tlv>) -> Tlv {
-        Tlv { class, tag, value: Val::Cons(kids) }
+    pub fn constructed(class: u8, tag: u32, kids: Vec<Tlv>) -> Tlv {
+        Tlv { class, tag, value: TlvValue::Constructed(kids) }
     }
-    /// Gives [n] EXPLICIT around one value. Why: each Glow field is a CONTEXT tag around its value.
-    pub fn ctx(n: u32, inner: Tlv) -> Tlv {
-        Tlv::cons(CONTEXT, n, vec![inner])
+    /// Gives [field_number] EXPLICIT around one value. Why: each Glow field is a CONTEXT tag around its value.
+    pub fn context_field(field_number: u32, inner: Tlv) -> Tlv {
+        Tlv::constructed(CONTEXT, field_number, vec![inner])
     }
     /// Gives an APPLICATION container. Why: each Glow type is an APPLICATION tag.
-    pub fn app(n: u32, kids: Vec<Tlv>) -> Tlv {
-        Tlv::cons(APPLICATION, n, kids)
+    pub fn application(application_number: u32, kids: Vec<Tlv>) -> Tlv {
+        Tlv::constructed(APPLICATION, application_number, kids)
     }
     /// Gives a SEQUENCE. Why: Glow lists are sequences.
-    pub fn seq(kids: Vec<Tlv>) -> Tlv {
-        Tlv::cons(UNIVERSAL, SEQUENCE, kids)
+    pub fn sequence(kids: Vec<Tlv>) -> Tlv {
+        Tlv::constructed(UNIVERSAL, SEQUENCE, kids)
     }
     /// Gives a SET. Why: the contents of a Glow element are a set.
     pub fn set(kids: Vec<Tlv>) -> Tlv {
-        Tlv::cons(UNIVERSAL, SET, kids)
+        Tlv::constructed(UNIVERSAL, SET, kids)
     }
     /// Gives an INTEGER. Why: numbers, types and commands.
-    pub fn int(v: i64) -> Tlv {
-        Tlv::prim(UNIVERSAL, INTEGER, int_bytes(v))
+    pub fn integer(value: i64) -> Tlv {
+        Tlv::primitive(UNIVERSAL, INTEGER, integer_bytes(value))
     }
     /// Gives a REAL. Why: real parameters.
-    pub fn real(v: f64) -> Tlv {
-        Tlv::prim(UNIVERSAL, REAL, real_bytes(v))
+    pub fn real(value: f64) -> Tlv {
+        Tlv::primitive(UNIVERSAL, REAL, real_bytes(value))
     }
     /// Gives a BOOLEAN. Why: boolean parameters and isOnline.
-    pub fn boolean(v: bool) -> Tlv {
-        Tlv::prim(UNIVERSAL, BOOLEAN, vec![if v { 0xff } else { 0 }])
+    pub fn boolean(value: bool) -> Tlv {
+        Tlv::primitive(UNIVERSAL, BOOLEAN, vec![if value { 0xff } else { 0 }])
     }
     /// Gives a UTF8String. Why: identifiers, descriptions and text values.
-    pub fn utf8(s: &str) -> Tlv {
-        Tlv::prim(UNIVERSAL, UTF8, s.as_bytes().to_vec())
+    pub fn utf8(text: &str) -> Tlv {
+        Tlv::primitive(UNIVERSAL, UTF8, text.as_bytes().to_vec())
     }
     /// Gives an OCTET STRING. Why: octet parameters.
-    pub fn octets(b: &[u8]) -> Tlv {
-        Tlv::prim(UNIVERSAL, OCTET_STRING, b.to_vec())
+    pub fn octets(octets: &[u8]) -> Tlv {
+        Tlv::primitive(UNIVERSAL, OCTET_STRING, octets.to_vec())
     }
     /// Gives a NULL. Why: a parameter with no value.
     pub fn null() -> Tlv {
-        Tlv::prim(UNIVERSAL, NULL, Vec::new())
+        Tlv::primitive(UNIVERSAL, NULL, Vec::new())
     }
     /// Gives a RELATIVE-OID of a path. Why: qualified elements and connections give paths so.
-    pub fn roid(path: &[u32]) -> Tlv {
-        Tlv::prim(UNIVERSAL, RELATIVE_OID, roid_bytes(path))
+    pub fn relative_oid(path: &[u32]) -> Tlv {
+        Tlv::primitive(UNIVERSAL, RELATIVE_OID, relative_oid_bytes(path))
     }
 
     /// Gives the children (empty for a primitive). Why: the reader goes down the tree.
     pub fn kids(&self) -> &[Tlv] {
         match &self.value {
-            Val::Cons(k) => k,
-            Val::Prim(_) => &[],
+            TlvValue::Constructed(children) => children,
+            TlvValue::Primitive(_) => &[],
         }
     }
     /// Gives the bytes (empty for a constructed TLV). Why: the reader reads values.
     pub fn bytes(&self) -> &[u8] {
         match &self.value {
-            Val::Prim(b) => b,
-            Val::Cons(_) => &[],
+            TlvValue::Primitive(octets) => octets,
+            TlvValue::Constructed(_) => &[],
         }
     }
-    /// Gives the value in the child [n] (context class) of a constructed TLV. Why: Glow reads each field by number.
-    pub fn field(&self, n: u32) -> Option<&Tlv> {
-        self.kids().iter().find(|k| k.class == CONTEXT && k.tag == n).and_then(|k| k.kids().first())
+    /// Gives the value in the child [field_number] (context class) of a constructed TLV. Why: Glow reads each field by number.
+    pub fn field(&self, field_number: u32) -> Option<&Tlv> {
+        self.kids().iter().find(|child| child.class == CONTEXT && child.tag == field_number).and_then(|wrapper| wrapper.kids().first())
     }
     /// Gives the value of an INTEGER (None for other types). Why: the reader checks the type of each field.
-    pub fn as_int(&self) -> Option<i64> {
-        (self.class == UNIVERSAL && self.tag == INTEGER).then(|| int_of(self.bytes()))?
+    pub fn as_integer(&self) -> Option<i64> {
+        (self.class == UNIVERSAL && self.tag == INTEGER).then(|| integer_of(self.bytes()))?
     }
     /// Gives the text of a UTF8String (None for other types). Why: the reader checks the type of each field.
-    pub fn as_str(&self) -> Option<String> {
+    pub fn as_text(&self) -> Option<String> {
         (self.class == UNIVERSAL && self.tag == UTF8).then(|| String::from_utf8_lossy(self.bytes()).into_owned())
     }
     /// Gives the value of a BOOLEAN (None for other types). Why: the reader checks the type of each field.
-    pub fn as_bool(&self) -> Option<bool> {
-        (self.class == UNIVERSAL && self.tag == BOOLEAN).then(|| self.bytes().first().is_some_and(|b| *b != 0))
+    pub fn as_boolean(&self) -> Option<bool> {
+        (self.class == UNIVERSAL && self.tag == BOOLEAN).then(|| self.bytes().first().is_some_and(|byte| *byte != 0))
     }
     /// Gives the path of a RELATIVE-OID (None for other types or a cut value). Why: paths and connections.
-    pub fn as_roid(&self) -> Option<Vec<u32>> {
-        (self.class == UNIVERSAL && self.tag == RELATIVE_OID).then(|| roid_of(self.bytes()))?
+    pub fn as_relative_oid(&self) -> Option<Vec<u32>> {
+        (self.class == UNIVERSAL && self.tag == RELATIVE_OID).then(|| relative_oid_of(self.bytes()))?
     }
 
     /// Gives the bytes on the wire (definite lengths). Why: S101 frames these bytes.
@@ -146,24 +146,24 @@ impl Tlv {
     /// Writes the TLV and its children. Why: `encode` needs the body length before it writes the tag.
     fn write(&self, out: &mut Vec<u8>) {
         let body = match &self.value {
-            Val::Prim(b) => b.clone(),
-            Val::Cons(k) => {
-                let mut b = Vec::new();
-                for c in k {
-                    c.write(&mut b);
+            TlvValue::Primitive(octets) => octets.clone(),
+            TlvValue::Constructed(children) => {
+                let mut child_bytes = Vec::new();
+                for child in children {
+                    child.write(&mut child_bytes);
                 }
-                b
+                child_bytes
             }
         };
-        write_tag(out, self.class, matches!(self.value, Val::Cons(_)), self.tag);
-        write_len(out, body.len());
+        write_tag(out, self.class, matches!(self.value, TlvValue::Constructed(_)), self.tag);
+        write_length(out, body.len());
         out.extend_from_slice(&body);
     }
 }
 
 /// Writes the identifier octets (a high tag number in base 128). Why: Ember+ uses tag numbers above 30.
-fn write_tag(out: &mut Vec<u8>, class: u8, cons: bool, tag: u32) {
-    let first = (class << 6) | if cons { 0x20 } else { 0 };
+fn write_tag(out: &mut Vec<u8>, class: u8, constructed: bool, tag: u32) {
+    let first = (class << 6) | if constructed { 0x20 } else { 0 };
     if tag < 31 {
         out.push(first | tag as u8);
     } else {
@@ -173,86 +173,86 @@ fn write_tag(out: &mut Vec<u8>, class: u8, cons: bool, tag: u32) {
 }
 
 /// Writes a definite length (short form below 128). Why: each TLV needs its length.
-fn write_len(out: &mut Vec<u8>, n: usize) {
-    if n < 0x80 {
-        out.push(n as u8);
+fn write_length(out: &mut Vec<u8>, length: usize) {
+    if length < 0x80 {
+        out.push(length as u8);
     } else {
-        let b: Vec<u8> = n.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
-        out.push(0x80 | b.len() as u8);
-        out.extend(b);
+        let length_bytes: Vec<u8> = length.to_be_bytes().into_iter().skip_while(|byte| *byte == 0).collect();
+        out.push(0x80 | length_bytes.len() as u8);
+        out.extend(length_bytes);
     }
 }
 
-/// Gives `v` in base 128, the high bit set on each octet but the last. Why: high tags and RELATIVE-OIDs.
-fn base128(mut v: u32) -> Vec<u8> {
-    let mut b = vec![(v & 0x7f) as u8];
-    v >>= 7;
-    while v > 0 {
-        b.push(0x80 | (v & 0x7f) as u8);
-        v >>= 7;
+/// Gives `number` in base 128, the high bit set on each octet but the last. Why: high tags and RELATIVE-OIDs.
+fn base128(mut number: u32) -> Vec<u8> {
+    let mut digits = vec![(number & 0x7f) as u8];
+    number >>= 7;
+    while number > 0 {
+        digits.push(0x80 | (number & 0x7f) as u8);
+        number >>= 7;
     }
-    b.reverse();
-    b
+    digits.reverse();
+    digits
 }
 
 /// Gives the INTEGER content: two's complement, in the fewest bytes. Why: BER requires the shortest form.
-pub fn int_bytes(v: i64) -> Vec<u8> {
-    let b = v.to_be_bytes();
-    let mut i = 0;
-    while i < 7 && ((b[i] == 0 && b[i + 1] & 0x80 == 0) || (b[i] == 0xff && b[i + 1] & 0x80 != 0)) {
-        i += 1;
+pub fn integer_bytes(value: i64) -> Vec<u8> {
+    let bytes = value.to_be_bytes();
+    let mut start = 0;
+    while start < 7 && ((bytes[start] == 0 && bytes[start + 1] & 0x80 == 0) || (bytes[start] == 0xff && bytes[start + 1] & 0x80 != 0)) {
+        start += 1;
     }
-    b[i..].to_vec()
+    bytes[start..].to_vec()
 }
 
 /// Reads INTEGER content (1 … 8 bytes). Why: each number in a message.
-pub fn int_of(b: &[u8]) -> Option<i64> {
-    if b.is_empty() || b.len() > 8 {
+pub fn integer_of(bytes: &[u8]) -> Option<i64> {
+    if bytes.is_empty() || bytes.len() > 8 {
         return None;
     }
-    let mut v: i64 = if b[0] & 0x80 != 0 { -1 } else { 0 };
-    for x in b {
-        v = (v << 8) | *x as i64;
+    let mut value: i64 = if bytes[0] & 0x80 != 0 { -1 } else { 0 };
+    for byte in bytes {
+        value = (value << 8) | *byte as i64;
     }
-    Some(v)
+    Some(value)
 }
 
 /// Gives the REAL content (X.690 8.5): base 2, an odd mantissa, the exponent and the mantissa in the fewest bytes.
 ///
 /// Why: real parameters go out with no loss of precision.
-pub fn real_bytes(v: f64) -> Vec<u8> {
-    if v == 0.0 {
-        return if v.is_sign_negative() { vec![0x43] } else { Vec::new() };
+pub fn real_bytes(value: f64) -> Vec<u8> {
+    if value == 0.0 {
+        return if value.is_sign_negative() { vec![0x43] } else { Vec::new() };
     }
-    if v.is_nan() {
+    if value.is_nan() {
         return vec![0x42];
     }
-    if v.is_infinite() {
-        return vec![if v > 0.0 { 0x40 } else { 0x41 }];
+    if value.is_infinite() {
+        return vec![if value > 0.0 { 0x40 } else { 0x41 }];
     }
-    let bits = v.to_bits();
-    let neg = bits >> 63 == 1;
-    let e = ((bits >> 52) & 0x7ff) as i64;
-    let f = bits & ((1 << 52) - 1);
-    // v = m · 2^x, where m is an integer.
-    let (mut m, mut x) = if e == 0 { (f, -1074) } else { (f | (1 << 52), e - 1075) };
-    while m & 1 == 0 {
-        m >>= 1;
-        x += 1;
+    let bits = value.to_bits();
+    let negative = bits >> 63 == 1;
+    let biased_exponent = ((bits >> 52) & 0x7ff) as i64;
+    let fraction = bits & ((1 << 52) - 1);
+    // value = mantissa · 2^exponent, where the mantissa is an integer.
+    let (mut mantissa, mut exponent) = if biased_exponent == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased_exponent - 1075) };
+    while mantissa & 1 == 0 {
+        mantissa >>= 1;
+        exponent += 1;
     }
-    let eb = int_bytes(x);
-    let mb: Vec<u8> = m.to_be_bytes().into_iter().skip_while(|b| *b == 0).collect();
-    let mut out = vec![0x80 | if neg { 0x40 } else { 0 } | (eb.len() as u8 - 1).min(2)];
-    out.extend(eb);
-    out.extend(mb);
+    let exponent_bytes = integer_bytes(exponent);
+    let mantissa_bytes: Vec<u8> = mantissa.to_be_bytes().into_iter().skip_while(|byte| *byte == 0).collect();
+    let mut out = vec![0x80 | if negative { 0x40 } else { 0 } | (exponent_bytes.len() as u8 - 1).min(2)];
+    out.extend(exponent_bytes);
+    out.extend(mantissa_bytes);
     out
 }
 
 /// Reads REAL content: binary (base 2, 8, 16), the special values, or decimal. Why: providers use each form.
-pub fn real_of(b: &[u8]) -> Option<f64> {
-    let Some(&first) = b.first() else { return Some(0.0) };
+pub fn real_of(bytes: &[u8]) -> Option<f64> {
+    let Some(&first) = bytes.first() else { return Some(0.0) };
     if first & 0x80 != 0 {
-        let neg = first & 0x40 != 0;
+        let negative = first & 0x40 != 0;
         let base: f64 = match (first >> 4) & 3 {
             0 => 2.0,
             1 => 8.0,
@@ -260,17 +260,17 @@ pub fn real_of(b: &[u8]) -> Option<f64> {
             _ => return None,
         };
         let scale = ((first >> 2) & 3) as i32;
-        let (elen, at) = match first & 3 {
-            3 => (*b.get(1)? as usize, 2),
-            n => (n as usize + 1, 1),
+        let (exponent_length, at) = match first & 3 {
+            3 => (*bytes.get(1)? as usize, 2),
+            length_code => (length_code as usize + 1, 1),
         };
-        let exp = int_of(b.get(at..at + elen)?)?;
-        let mut m: f64 = 0.0;
-        for x in b.get(at + elen..)? {
-            m = m * 256.0 + *x as f64;
+        let exponent = integer_of(bytes.get(at..at + exponent_length)?)?;
+        let mut mantissa: f64 = 0.0;
+        for byte in bytes.get(at + exponent_length..)? {
+            mantissa = mantissa * 256.0 + *byte as f64;
         }
-        let v = m * 2f64.powi(scale) * base.powf(exp as f64);
-        Some(if neg { -v } else { v })
+        let magnitude = mantissa * 2f64.powi(scale) * base.powf(exponent as f64);
+        Some(if negative { -magnitude } else { magnitude })
     } else if first & 0x40 != 0 {
         match first {
             0x40 => Some(f64::INFINITY),
@@ -280,31 +280,31 @@ pub fn real_of(b: &[u8]) -> Option<f64> {
             _ => None,
         }
     } else {
-        // Decimal (ISO 6093 NR1 / NR2 / NR3).
-        String::from_utf8_lossy(&b[1..]).trim().replace(',', ".").parse().ok()
+        // Decimal (ISO (International Organization for Standardization) 6093 NR1 / NR2 / NR3).
+        String::from_utf8_lossy(&bytes[1..]).trim().replace(',', ".").parse().ok()
     }
 }
 
-/// Gives the RELATIVE-OID content of a path. Why: `Tlv::roid` uses it.
-pub fn roid_bytes(path: &[u32]) -> Vec<u8> {
-    path.iter().flat_map(|n| base128(*n)).collect()
+/// Gives the RELATIVE-OID content of a path. Why: `Tlv::relative_oid` uses it.
+pub fn relative_oid_bytes(path: &[u32]) -> Vec<u8> {
+    path.iter().flat_map(|arc| base128(*arc)).collect()
 }
 
-/// Reads RELATIVE-OID content (None when an arc is too large or cut). Why: `Tlv::as_roid` uses it.
-pub fn roid_of(b: &[u8]) -> Option<Vec<u32>> {
+/// Reads RELATIVE-OID content (None when an arc is too large or cut). Why: `Tlv::as_relative_oid` uses it.
+pub fn relative_oid_of(bytes: &[u8]) -> Option<Vec<u32>> {
     let mut out = Vec::new();
-    let mut v: u64 = 0;
-    for x in b {
-        v = (v << 7) | (*x & 0x7f) as u64;
-        if v > u32::MAX as u64 {
+    let mut arc: u64 = 0;
+    for byte in bytes {
+        arc = (arc << 7) | (*byte & 0x7f) as u64;
+        if arc > u32::MAX as u64 {
             return None;
         }
-        if x & 0x80 == 0 {
-            out.push(v as u32);
-            v = 0;
+        if byte & 0x80 == 0 {
+            out.push(arc as u32);
+            arc = 0;
         }
     }
-    (b.last().is_none_or(|x| x & 0x80 == 0)).then_some(out)
+    (bytes.last().is_none_or(|byte| byte & 0x80 == 0)).then_some(out)
 }
 
 /// The reason why a read failed. Why: the tester and the viewer show the reason.
@@ -316,10 +316,10 @@ pub enum BerError {
     TooDeep,
 }
 
-/// The reason as text ("BER: truncated" …). Why: the errors go into the events and the API.
+/// The reason as text ("BER: truncated" …). Why: the errors go into the events and the API (Application Programming Interface).
 impl std::fmt::Display for BerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
             BerError::Truncated => "BER: truncated",
             BerError::BadTag => "BER: bad tag",
             BerError::BadLength => "BER: bad length",
@@ -328,87 +328,87 @@ impl std::fmt::Display for BerError {
     }
 }
 
-/// Reads one TLV from the start of `b`. Gives the TLV and the bytes after it.
+/// Reads one TLV from the start of `bytes`. Gives the TLV and the bytes after it.
 ///
 /// Why: glow.rs reads each message with it.
-pub fn read(b: &[u8]) -> Result<(Tlv, &[u8]), BerError> {
-    read_at(b, 0)
+pub fn read(bytes: &[u8]) -> Result<(Tlv, &[u8]), BerError> {
+    read_at(bytes, 0)
 }
 
-/// Reads one TLV at nesting `depth` (max. 64). Why: a deep or bad message must not overflow the stack.
-fn read_at(b: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
+/// Reads one TLV at nesting `depth` (at most 64). Why: a deep or bad message must not overflow the stack.
+fn read_at(bytes: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
     if depth > 64 {
         return Err(BerError::TooDeep);
     }
-    let first = *b.first().ok_or(BerError::Truncated)?;
+    let first = *bytes.first().ok_or(BerError::Truncated)?;
     let class = first >> 6;
-    let cons = first & 0x20 != 0;
-    let mut i = 1;
+    let constructed = first & 0x20 != 0;
+    let mut position = 1;
     let mut tag = (first & 0x1f) as u32;
     if tag == 0x1f {
         tag = 0;
         loop {
-            let x = *b.get(i).ok_or(BerError::Truncated)?;
-            i += 1;
+            let byte = *bytes.get(position).ok_or(BerError::Truncated)?;
+            position += 1;
             if tag > (u32::MAX >> 7) {
                 return Err(BerError::BadTag);
             }
-            tag = (tag << 7) | (x & 0x7f) as u32;
-            if x & 0x80 == 0 {
+            tag = (tag << 7) | (byte & 0x7f) as u32;
+            if byte & 0x80 == 0 {
                 break;
             }
         }
     }
-    let l0 = *b.get(i).ok_or(BerError::Truncated)?;
-    i += 1;
-    let len: Option<usize> = if l0 < 0x80 {
-        Some(l0 as usize)
-    } else if l0 == 0x80 {
+    let first_length_byte = *bytes.get(position).ok_or(BerError::Truncated)?;
+    position += 1;
+    let length: Option<usize> = if first_length_byte < 0x80 {
+        Some(first_length_byte as usize)
+    } else if first_length_byte == 0x80 {
         None
     } else {
-        let n = (l0 & 0x7f) as usize;
-        if n > 4 {
+        let length_byte_count = (first_length_byte & 0x7f) as usize;
+        if length_byte_count > 4 {
             return Err(BerError::BadLength);
         }
-        let mut v = 0usize;
-        for _ in 0..n {
-            v = (v << 8) | *b.get(i).ok_or(BerError::Truncated)? as usize;
-            i += 1;
+        let mut value = 0usize;
+        for _ in 0..length_byte_count {
+            value = (value << 8) | *bytes.get(position).ok_or(BerError::Truncated)? as usize;
+            position += 1;
         }
-        Some(v)
+        Some(value)
     };
-    match len {
-        Some(n) => {
-            let body = b.get(i..i + n).ok_or(BerError::Truncated)?;
-            let rest = &b[i + n..];
-            if !cons {
-                return Ok((Tlv::prim(class, tag, body.to_vec()), rest));
+    match length {
+        Some(body_length) => {
+            let body = bytes.get(position..position + body_length).ok_or(BerError::Truncated)?;
+            let rest = &bytes[position + body_length..];
+            if !constructed {
+                return Ok((Tlv::primitive(class, tag, body.to_vec()), rest));
             }
             let mut kids = Vec::new();
-            let mut r = body;
-            while !r.is_empty() {
-                let (k, more) = read_at(r, depth + 1)?;
-                kids.push(k);
-                r = more;
+            let mut remaining = body;
+            while !remaining.is_empty() {
+                let (child, more) = read_at(remaining, depth + 1)?;
+                kids.push(child);
+                remaining = more;
             }
-            Ok((Tlv::cons(class, tag, kids), rest))
+            Ok((Tlv::constructed(class, tag, kids), rest))
         }
         None => {
-            if !cons {
+            if !constructed {
                 return Err(BerError::BadLength);
             }
             let mut kids = Vec::new();
-            let mut r = &b[i..];
+            let mut remaining = &bytes[position..];
             loop {
-                if r.len() >= 2 && r[0] == 0 && r[1] == 0 {
-                    return Ok((Tlv::cons(class, tag, kids), &r[2..]));
+                if remaining.len() >= 2 && remaining[0] == 0 && remaining[1] == 0 {
+                    return Ok((Tlv::constructed(class, tag, kids), &remaining[2..]));
                 }
-                if r.is_empty() {
+                if remaining.is_empty() {
                     return Err(BerError::Truncated);
                 }
-                let (k, more) = read_at(r, depth + 1)?;
-                kids.push(k);
-                r = more;
+                let (child, more) = read_at(remaining, depth + 1)?;
+                kids.push(child);
+                remaining = more;
             }
         }
     }
@@ -421,19 +421,19 @@ mod tests {
     /// Checks the INTEGER round trip and the shortest form.
     #[test]
     fn integers_round_trip_in_few_bytes() {
-        for v in [0i64, 1, -1, 127, 128, -128, -129, 255, 256, 32767, -32768, i64::MAX, i64::MIN, 30, 32] {
-            assert_eq!(int_of(&int_bytes(v)), Some(v), "{v}");
+        for value in [0i64, 1, -1, 127, 128, -128, -129, 255, 256, 32767, -32768, i64::MAX, i64::MIN, 30, 32] {
+            assert_eq!(integer_of(&integer_bytes(value)), Some(value), "{value}");
         }
-        assert_eq!(int_bytes(127), [0x7f]);
-        assert_eq!(int_bytes(128), [0x00, 0x80]);
-        assert_eq!(int_bytes(-128), [0x80]);
+        assert_eq!(integer_bytes(127), [0x7f]);
+        assert_eq!(integer_bytes(128), [0x00, 0x80]);
+        assert_eq!(integer_bytes(-128), [0x80]);
     }
 
     /// Checks the REAL round trip, the special values and the decimal form.
     #[test]
     fn reals_round_trip() {
-        for v in [0.0, 1.0, -1.0, 0.5, 3.25, -20.0, 1e300, -1e-300, 123.456, f64::MIN_POSITIVE, 5e-324] {
-            assert_eq!(real_of(&real_bytes(v)), Some(v), "{v}");
+        for value in [0.0, 1.0, -1.0, 0.5, 3.25, -20.0, 1e300, -1e-300, 123.456, f64::MIN_POSITIVE, 5e-324] {
+            assert_eq!(real_of(&real_bytes(value)), Some(value), "{value}");
         }
         assert!(real_of(&real_bytes(f64::NAN)).unwrap().is_nan());
         assert_eq!(real_of(&real_bytes(f64::INFINITY)), Some(f64::INFINITY));
@@ -446,30 +446,30 @@ mod tests {
     /// Checks the RELATIVE-OID round trip and a cut value.
     #[test]
     fn relative_oids() {
-        assert_eq!(roid_bytes(&[1, 2, 300]), [1, 2, 0x82, 0x2c]);
-        assert_eq!(roid_of(&[1, 2, 0x82, 0x2c]), Some(vec![1, 2, 300]));
-        assert_eq!(roid_of(&[0x82]), None);
+        assert_eq!(relative_oid_bytes(&[1, 2, 300]), [1, 2, 0x82, 0x2c]);
+        assert_eq!(relative_oid_of(&[1, 2, 0x82, 0x2c]), Some(vec![1, 2, 300]));
+        assert_eq!(relative_oid_of(&[0x82]), None);
     }
 
     /// Checks the TLV round trip, the indefinite form, a cut message and a high tag number.
     #[test]
     fn tlvs_round_trip_and_indefinite_lengths_read() {
-        let t = Tlv::app(3, vec![Tlv::ctx(0, Tlv::int(5)), Tlv::ctx(1, Tlv::set(vec![Tlv::ctx(0, Tlv::utf8(&"x".repeat(300)))]))]);
-        let b = t.encode();
-        let (back, rest) = read(&b).unwrap();
+        let message = Tlv::application(3, vec![Tlv::context_field(0, Tlv::integer(5)), Tlv::context_field(1, Tlv::set(vec![Tlv::context_field(0, Tlv::utf8(&"x".repeat(300)))]))]);
+        let bytes = message.encode();
+        let (back, rest) = read(&bytes).unwrap();
         assert!(rest.is_empty());
-        assert_eq!(back, t);
-        assert_eq!(back.field(0).and_then(Tlv::as_int), Some(5));
+        assert_eq!(back, message);
+        assert_eq!(back.field(0).and_then(Tlv::as_integer), Some(5));
         // the same in indefinite form: 63 80 a0 80 02 01 05 00 00 00 00
-        let ind = [0x63, 0x80, 0xa0, 0x80, 0x02, 0x01, 0x05, 0, 0, 0, 0];
-        let (t, rest) = read(&ind).unwrap();
+        let indefinite = [0x63, 0x80, 0xa0, 0x80, 0x02, 0x01, 0x05, 0, 0, 0, 0];
+        let (read_back, rest) = read(&indefinite).unwrap();
         assert!(rest.is_empty());
-        assert_eq!((t.class, t.tag), (APPLICATION, 3));
-        assert_eq!(t.field(0).and_then(Tlv::as_int), Some(5));
+        assert_eq!((read_back.class, read_back.tag), (APPLICATION, 3));
+        assert_eq!(read_back.field(0).and_then(Tlv::as_integer), Some(5));
         assert_eq!(read(&[0x63, 0x05, 0x02]), Err(BerError::Truncated));
         // A high tag number.
-        let h = Tlv::prim(APPLICATION, 40, vec![1]).encode();
-        assert_eq!(&h[..2], &[0x5f, 40]);
-        assert_eq!(read(&h).unwrap().0.tag, 40);
+        let high_tag_bytes = Tlv::primitive(APPLICATION, 40, vec![1]).encode();
+        assert_eq!(&high_tag_bytes[..2], &[0x5f, 40]);
+        assert_eq!(read(&high_tag_bytes).unwrap().0.tag, 40);
     }
 }

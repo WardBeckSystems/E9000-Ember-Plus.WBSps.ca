@@ -6,7 +6,7 @@
 //! (tester.rs) both use it.
 
 use crate::glow::{self, Element, Item, Kind, Value};
-use crate::s101::{self, Decoder, Msg};
+use crate::s101::{self, Decoder, Message};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -117,15 +117,15 @@ impl Conn {
         let mut got = Vec::new();
         for m in self.dec.push(&buf[..n]) {
             match m {
-                Msg::KeepaliveRequest => {
+                Message::KeepaliveRequest => {
                     self.s.write_all(&s101::keepalive_response()).map_err(|e| e.to_string())?;
                 }
-                Msg::KeepaliveResponse => {
+                Message::KeepaliveResponse => {
                     if let Some(t) = self.keepalive_sent.take() {
                         self.keepalive_rtt = Some(t.elapsed());
                     }
                 }
-                Msg::Ember(p) => {
+                Message::Ember(p) => {
                     self.messages += 1;
                     match glow::decode(&p) {
                         Ok(items) => {
