@@ -5,7 +5,7 @@
 //! the qualified form (each element by its whole path). Each element read comes out with its whole path.
 //!
 //! Why a separate file: the Glow codec is one job, between BER (ber.rs) and the tree (tree.rs). The provider, the
-//! connection (conn.rs), the tree and the tester use it.
+//! connection (connection.rs), the tree and the tester use it.
 
 use crate::ber::{self, Tlv, APPLICATION, UNIVERSAL};
 use serde_json::{json, Value as JsonValue};

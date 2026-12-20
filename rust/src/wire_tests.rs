@@ -5,7 +5,7 @@
 //! Why a separate file: these tests use the socket, the provider, the tester and the fake source together. They are
 //! not the unit tests of one file.
 
-use crate::conn::ConsumerConnection;
+use crate::connection::ConsumerConnection;
 use crate::glow::{self, Item, Kind, Value};
 use crate::s101::{Decoder, Message};
 use crate::tester::{self, Grade};

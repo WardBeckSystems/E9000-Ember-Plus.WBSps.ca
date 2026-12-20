@@ -17,7 +17,7 @@
 //!                base paths of the labels are in the tree
 //!   functions    their arguments and results are described
 
-use crate::conn::{address_of, ConsumerConnection};
+use crate::connection::{address_of, ConsumerConnection};
 use crate::glow::{self, Element, Kind, Value};
 use crate::provider::dotted;
 use serde_json::{json, Value as J};

@@ -44,9 +44,9 @@ pub fn address_of(typed: &str) -> String {
 impl ConsumerConnection {
     /// Opens a TCP (Transmission Control Protocol) connection to `typed_address` in at most `timeout`. Why: each viewer and test needs its own connection.
     pub fn open(typed_address: &str, timeout: Duration) -> Result<ConsumerConnection, String> {
-        let a = address_of(typed_address);
-        let socket_address = a.to_socket_addrs().map_err(|error| format!("{a}: {error}"))?.next().ok_or(format!("{a}: no address"))?;
-        let stream = TcpStream::connect_timeout(&socket_address, timeout).map_err(|e| format!("{a}: {e}"))?;
+        let address = address_of(typed_address);
+        let socket_address = address.to_socket_addrs().map_err(|error| format!("{address}: {error}"))?.next().ok_or(format!("{address}: no address"))?;
+        let stream = TcpStream::connect_timeout(&socket_address, timeout).map_err(|error| format!("{address}: {error}"))?;
         stream.set_nodelay(true).ok();
         Ok(ConsumerConnection {
             stream, decoder: Decoder::default(), tree: BTreeMap::new(), asked: BTreeMap::new(), answered: BTreeMap::new(), results: BTreeMap::new(),
@@ -57,7 +57,7 @@ impl ConsumerConnection {
     /// Sends a Glow payload in S101 frames. Why: each command and write goes out so.
     fn send(&mut self, payload: &[u8]) -> Result<(), String> {
         for frame in s101::ember_frames(payload) {
-            self.stream.write_all(&frame).map_err(|e| e.to_string())?;
+            self.stream.write_all(&frame).map_err(|error| error.to_string())?;
         }
         Ok(())
     }
@@ -65,7 +65,7 @@ impl ConsumerConnection {
     /// Sends a keep-alive request and notes the time. Why: the keep-alive time shows that the provider is alive.
     pub fn keepalive(&mut self) -> Result<(), String> {
         self.keepalive_sent = Some(Instant::now());
-        self.stream.write_all(&s101::keepalive_request()).map_err(|e| e.to_string())
+        self.stream.write_all(&s101::keepalive_request()).map_err(|error| error.to_string())
     }
 
     /// Sends GetDirectory on `path` (the root when empty). Why: the walk asks each node for its children.

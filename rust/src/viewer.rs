@@ -6,7 +6,7 @@
 //! Why a separate file: the viewer is one job, apart from the tester (tester.rs) and the provider. lib.rs calls
 //! `want`, `ask`, `status`, `facts` and `parse_path`.
 
-use crate::conn::{address_of, ConsumerConnection};
+use crate::connection::{address_of, ConsumerConnection};
 use crate::glow::{Element, Kind, Value};
 use crate::provider::dotted;
 use serde_json::{json, Value as J};

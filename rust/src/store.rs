@@ -1,7 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The shared state of the Ember+ module, its settings in ember.json and its event list.
 //!
-//! Why a separate file: the state and its file are one job, apart from the API (lib.rs) and Bonjour (bonjour.rs).
+//! Why a separate file: the state and its file are one job, apart from the API (Application Programming Interface) (lib.rs) and Bonjour (bonjour.rs).
 //! lib.rs, bonjour.rs, tap.rs and the threads (provider.rs, viewer.rs, tester.rs) use it through lib.rs.
 
 use serde_json::{json, Value};
@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use wbs_common::now_f64;
 
-/// The max. number of events that the state keeps. Why: GET /api/ember sends the list; it must not grow without end.
+/// The largest number of events that the state keeps. Why: GET /api/ember sends the list; it must not grow without end.
 const EVENTS: usize = 100;
 
 /// The state of the module: CONTROL, the Bonjour announcement, the providers added by hand and the events.
@@ -18,7 +18,7 @@ const EVENTS: usize = 100;
 pub(crate) struct State {
     /// Writes from consumers are permitted (off by default).
     pub control: bool,
-    /// Announce the WBS Ember tree on Bonjour.
+    /// Announce the WBS (Ward-Beck Systems) Ember tree on Bonjour.
     pub advertise: bool,
     /// The providers added by hand ("host:port").
     pub manual: Vec<String>,
@@ -35,38 +35,38 @@ fn save_path() -> std::path::PathBuf {
 ///
 /// Why: each part of the module uses the same state. The defaults are CONTROL off and the announcement on.
 pub(crate) fn state() -> MutexGuard<'static, State> {
-    static S: OnceLock<Mutex<State>> = OnceLock::new();
-    S.get_or_init(|| {
-        let v: Value = std::fs::read_to_string(save_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+    STATE.get_or_init(|| {
+        let saved: Value = std::fs::read_to_string(save_path()).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
         Mutex::new(State {
-            control: v["control"].as_bool().unwrap_or(false),
-            advertise: v["advertise"].as_bool().unwrap_or(true),
-            manual: v["manual"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default(),
+            control: saved["control"].as_bool().unwrap_or(false),
+            advertise: saved["advertise"].as_bool().unwrap_or(true),
+            manual: saved["manual"].as_array().map(|list| list.iter().filter_map(|item| item.as_str().map(String::from)).collect()).unwrap_or_default(),
             events: VecDeque::new(),
         })
     })
     .lock()
-    .unwrap_or_else(|e| e.into_inner())
+    .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// Writes CONTROL, the announcement and the providers added by hand to ember.json.
 ///
 /// Why: the settings must stay after a restart of the Tap. A write error goes to the log.
-pub(crate) fn save(st: &State) {
-    let v = json!({"control": st.control, "advertise": st.advertise, "manual": st.manual});
-    if let Err(e) = std::fs::write(save_path(), serde_json::to_string_pretty(&v).unwrap_or_default()) {
-        wbs_log::warn("EMBER", &format!("save {}: {e}", save_path().display()));
+pub(crate) fn save(module_state: &State) {
+    let saved = json!({"control": module_state.control, "advertise": module_state.advertise, "manual": module_state.manual});
+    if let Err(error) = std::fs::write(save_path(), serde_json::to_string_pretty(&saved).unwrap_or_default()) {
+        wbs_log::warn("EMBER", &format!("save {}: {error}", save_path().display()));
     }
 }
 
-/// Writes an event to the Tap log and to the event list (max. 100).
+/// Writes an event to the Tap log and to the event list (at most 100).
 ///
 /// Why: the face shows the last events (consumers, writes, tests). Do not call it while the state is locked.
-pub(crate) fn event(msg: String) {
-    wbs_log::info("EMBER", &msg);
-    let mut st = state();
-    st.events.push_back((now_f64(), msg));
-    while st.events.len() > EVENTS {
-        st.events.pop_front();
+pub(crate) fn event(message: String) {
+    wbs_log::info("EMBER", &message);
+    let mut module_state = state();
+    module_state.events.push_back((now_f64(), message));
+    while module_state.events.len() > EVENTS {
+        module_state.events.pop_front();
     }
 }

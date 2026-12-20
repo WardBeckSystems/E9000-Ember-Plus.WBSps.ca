@@ -5,7 +5,7 @@
 //! version 1. An EmBER packet then has the flags (first 0x80, last 0x40, empty 0x20), the DTD (Document Type Definition)
 //! (1 = Glow), the application bytes (the Glow DTD version) and its part of the BER (Basic Encoding Rules) payload. A long payload goes in several packets.
 //!
-//! Why a separate file: the framing is one job, below Glow. provider.rs and conn.rs use it.
+//! Why a separate file: the framing is one job, below Glow. provider.rs and connection.rs use it.
 
 // The S101 bytes, message type, commands, flags and DTD.
 /// The begin-of-frame byte.

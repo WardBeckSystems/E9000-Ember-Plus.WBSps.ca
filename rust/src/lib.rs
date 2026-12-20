@@ -22,7 +22,7 @@
 //! - store.rs: the shared state, ember.json and the events.
 //! - bonjour.rs: the announcement and the finder.
 //! - provider.rs, tree.rs, tap.rs: the transmitter.
-//! - viewer.rs, tester.rs, conn.rs: the receiver and the tester.
+//! - viewer.rs, tester.rs, connection.rs: the receiver and the tester.
 //! - glow.rs, s101.rs, ber.rs: the Ember+ wire format.
 //! - plugin.rs: the plugin that connects the crate to the Tap host.
 //!
@@ -54,7 +54,7 @@
 
 pub mod ber;
 mod bonjour;
-pub mod conn;
+pub mod connection;
 pub mod glow;
 pub mod plugin;
 pub mod provider;
@@ -252,7 +252,7 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
         announce();
         event(format!("WBS Ember tree {}", if on { "announced" } else { "withdrawn" }));
     } else if let Some(a) = body.get("add").and_then(|v| v.as_str()) {
-        let a = conn::address_of(a);
+        let a = connection::address_of(a);
         if a.contains(char::is_whitespace) || !tree::clean(&a) {
             return Err("host:port".into());
         }

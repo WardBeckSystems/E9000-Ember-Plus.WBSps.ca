@@ -1,5 +1,5 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The plugin of Ember+ for the Tap host: the route /api/ember, the devices and the start (the WBS Ember tree and its
+//! The plugin of Ember+ for the Tap host: the route /api/ember, the devices and the start (the WBS (Ward-Beck Systems) Ember tree and its
 //! Bonjour finder).
 //!
 //! Why a separate file: the connection to the host is one job, apart from the module (lib.rs). The host calls `plug`.
@@ -25,7 +25,7 @@ impl Plugin for Ember {
         (path == "/api/ember").then(|| Ok(json_reply(&crate::status(query))))
     }
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
-        (path == "/api/ember").then(|| loads_obj(body).and_then(|d| crate::control(&d)).map(|v| json_reply(&v)))
+        (path == "/api/ember").then(|| loads_obj(body).and_then(|request| crate::control(&request)).map(|reply| json_reply(&reply)))
     }
 }
 
