@@ -207,8 +207,8 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `fn encode(&self) -> Vec<u8>` (`ber`, `Tlv`) | Gives the bytes on the wire (definite lengths). |
 | `fn integer_bytes(value: i64) -> Vec<u8>` (`ber`) | Gives the INTEGER content: two's complement, in the fewest bytes. |
 | `fn integer_of(bytes: &[u8]) -> Option<i64>` (`ber`) | Reads INTEGER content (1 … 8 bytes). |
-| `fn real_bytes(value: f64) -> Vec<u8>` (`ber`) | Gives the REAL content (X.690 8.5): base 2, an odd mantissa, the exponent and the mantissa in the fewest bytes. |
-| `fn real_of(bytes: &[u8]) -> Option<f64>` (`ber`) | Reads REAL content: binary (base 2, 8, 16), the special values, or decimal. |
+| `fn real_bytes(value: f64) -> Vec<u8>` (`ber`) | Gives the REAL content as Lawo's libember writes it: base 2, the exponent of the leading bit and the mantissa in the fewest bytes. |
+| `fn real_of(bytes: &[u8]) -> Option<f64>` (`ber`) | Reads REAL content: binary (as libember reads it, see `real_bytes`), the special values, or decimal. |
 | `fn relative_oid_bytes(path: &[u32]) -> Vec<u8>` (`ber`) | Gives the RELATIVE-OID content of a path. |
 | `fn relative_oid_of(bytes: &[u8]) -> Option<Vec<u32>>` (`ber`) | Reads RELATIVE-OID content (None when an arc is too large or cut). |
 | `enum BerError` (`ber`) | The reason why a read failed. |

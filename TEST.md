@@ -20,7 +20,7 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 `cargo test -p wbs-ember` checks these items:
 
 - The example of "Build with it" in the README.
-- BER: integers, reals (all forms), relative OIDs, definite and indefinite lengths, high tag numbers.
+- BER: integers, reals (all forms; binary reals against the octets of Lawo's libember), relative OIDs, definite and indefinite lengths, high tag numbers.
 - S101: the escape, the CRC, multi-packet messages, keep-alives; a message over 16 MiB is dropped and the connection
   closed; packets with no first packet are dropped; an empty packet gives no message.
 - Glow: each element kind and command, nested and qualified, round trip; an unknown element, a bad number or a newer

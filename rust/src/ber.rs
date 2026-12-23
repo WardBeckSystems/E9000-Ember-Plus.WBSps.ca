@@ -1,7 +1,7 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! BER (Basic Encoding Rules) (ITU-T (International Telecommunication Union, Telecommunication sector) X.690), the part that Ember+ uses: tags of each class (high tag numbers too), definite and indefinite
 //! lengths when it reads (definite when it writes), INTEGER, REAL (binary and decimal forms), BOOLEAN, UTF8String,
-//! OCTET STRING, NULL, RELATIVE-OID, and constructed values.
+//! OCTET STRING, NULL, RELATIVE-OID, and constructed values. A binary REAL is as Lawo's libember has it, not as X.690.
 //!
 //! Why a separate file: the basic encoding is one job, below Glow (glow.rs). glow.rs uses it.
 
@@ -32,6 +32,9 @@ pub const RELATIVE_OID: u32 = 13;
 pub const SEQUENCE: u32 = 16;
 /// The UNIVERSAL tag number of set.
 pub const SET: u32 = 17;
+
+/// The fraction bits of a double (IEEE (Institute of Electrical and Electronics Engineers) 754).
+const FRACTION_MASK: u64 = (1 << 52) - 1;
 
 /// One TLV (Type-Length-Value): its tag (class, number), and bytes or children. Why: Glow builds and reads each message as a TLV tree.
 #[derive(Clone, Debug, PartialEq)]
@@ -217,9 +220,12 @@ pub fn integer_of(bytes: &[u8]) -> Option<i64> {
     Some(value)
 }
 
-/// Gives the REAL content (X.690 8.5): base 2, an odd mantissa, the exponent and the mantissa in the fewest bytes.
+/// Gives the REAL content as Lawo's libember writes it: base 2, the exponent of the leading bit and the mantissa in the
+/// fewest bytes.
 ///
-/// Why: real parameters go out with no loss of precision.
+/// Why: Ember+ equipment reads reals as the reference library does, and that is not X.690 8.5: the mantissa is the bits
+/// of 1.fraction (the trailing zeros removed), with its point after the first bit, not an integer. So value =
+/// 1.fraction · 2^exponent. -2.5 is `c0 01 05` (X.690 would read it as -10).
 pub fn real_bytes(value: f64) -> Vec<u8> {
     if value == 0.0 {
         return if value.is_sign_negative() { vec![0x43] } else { Vec::new() };
@@ -232,45 +238,48 @@ pub fn real_bytes(value: f64) -> Vec<u8> {
     }
     let bits = value.to_bits();
     let negative = bits >> 63 == 1;
-    let biased_exponent = ((bits >> 52) & 0x7ff) as i64;
-    let fraction = bits & ((1 << 52) - 1);
-    // value = mantissa · 2^exponent, where the mantissa is an integer.
-    let (mut mantissa, mut exponent) = if biased_exponent == 0 { (fraction, -1074) } else { (fraction | (1 << 52), biased_exponent - 1075) };
-    while mantissa & 1 == 0 {
-        mantissa >>= 1;
-        exponent += 1;
-    }
+    // As libember does, for a subnormal too (exponent -1023): the leading 1 is added, and the reader removes it.
+    let exponent = ((bits >> 52) & 0x7ff) as i64 - 1023;
+    let mut mantissa = (bits & FRACTION_MASK) | (1 << 52);
+    mantissa >>= mantissa.trailing_zeros();
     let exponent_bytes = integer_bytes(exponent);
-    let mantissa_bytes: Vec<u8> = mantissa.to_be_bytes().into_iter().skip_while(|byte| *byte == 0).collect();
-    let mut out = vec![0x80 | if negative { 0x40 } else { 0 } | (exponent_bytes.len() as u8 - 1).min(2)];
+    // libember writes the mantissa as a positive INTEGER: a zero byte first when the high bit is set.
+    let mantissa_bytes = integer_bytes(mantissa as i64);
+    let mut out = vec![0x80 | if negative { 0x40 } else { 0 } | (exponent_bytes.len() as u8 - 1)];
     out.extend(exponent_bytes);
     out.extend(mantissa_bytes);
     out
 }
 
-/// Reads REAL content: binary (base 2, 8, 16), the special values, or decimal. Why: providers use each form.
+/// Reads REAL content: binary (as libember reads it, see `real_bytes`), the special values, or decimal.
+///
+/// Why: providers use each form. libember takes the exponent length from two bits and does not look at the base and
+/// scale bits, so this reader does the same.
 pub fn real_of(bytes: &[u8]) -> Option<f64> {
     let Some(&first) = bytes.first() else { return Some(0.0) };
     if first & 0x80 != 0 {
-        let negative = first & 0x40 != 0;
-        let base: f64 = match (first >> 4) & 3 {
-            0 => 2.0,
-            1 => 8.0,
-            2 => 16.0,
-            _ => return None,
-        };
-        let scale = ((first >> 2) & 3) as i32;
-        let (exponent_length, at) = match first & 3 {
-            3 => (*bytes.get(1)? as usize, 2),
-            length_code => (length_code as usize + 1, 1),
-        };
-        let exponent = integer_of(bytes.get(at..at + exponent_length)?)?;
-        let mut mantissa: f64 = 0.0;
-        for byte in bytes.get(at + exponent_length..)? {
-            mantissa = mantissa * 256.0 + *byte as f64;
+        let exponent_length = (first & 3) as usize + 1;
+        let exponent = integer_of(bytes.get(1..1 + exponent_length)?)?;
+        let mut mantissa: u64 = 0;
+        for byte in bytes.get(1 + exponent_length..)? {
+            if mantissa >> 56 != 0 {
+                return None;
+            }
+            mantissa = (mantissa << 8) | *byte as u64;
         }
-        let magnitude = mantissa * 2f64.powi(scale) * base.powf(exponent as f64);
-        Some(if negative { -magnitude } else { magnitude })
+        // The highest bit of the mantissa goes to bit 52, where IEEE 754 keeps it unwritten.
+        let fraction = match mantissa.checked_ilog2() {
+            None => 0,
+            Some(highest) if highest <= 52 => (mantissa << (52 - highest)) & FRACTION_MASK,
+            Some(highest) => (mantissa >> (highest - 52)) & FRACTION_MASK,
+        };
+        let magnitude = match exponent {
+            // -1023 gives a subnormal and 1024 infinity or not a number, as the bits of a double do.
+            -1023..=1024 => f64::from_bits((((exponent + 1023) as u64) << 52) | fraction),
+            _ if exponent > 0 => f64::INFINITY,
+            _ => f64::from_bits((1023 << 52) | fraction) * 2f64.powi(exponent.max(-2000) as i32),
+        };
+        Some(if first & 0x40 != 0 { -magnitude } else { magnitude })
     } else if first & 0x40 != 0 {
         match first {
             0x40 => Some(f64::INFINITY),
@@ -441,6 +450,48 @@ mod tests {
         assert_eq!(real_bytes(1.0), [0x80, 0x00, 0x01]);
         // A decimal NR3 form is read too.
         assert_eq!(real_of(b"\x03-2.5E0"), Some(-2.5));
+    }
+
+    /// Checks reals against the content octets that Lawo's libember (C++, Lawo/ember-plus 6bc294e) wrote for them, both
+    /// ways: each pair is the bits of a double and libember's octets.
+    #[test]
+    fn reals_match_libember() {
+        let pairs: [(u64, &[u8]); 21] = [
+            (0x0000000000000000, &[]), // 0
+            (0x8000000000000000, &[0x43]), // -0
+            (0x3ff0000000000000, &[0x80, 0x00, 0x01]), // 1
+            (0xbff0000000000000, &[0xc0, 0x00, 0x01]), // -1
+            (0x3fe0000000000000, &[0x80, 0xff, 0x01]), // 0.5
+            (0xbfe0000000000000, &[0xc0, 0xff, 0x01]), // -0.5
+            (0x4004000000000000, &[0x80, 0x01, 0x05]), // 2.5
+            (0xc004000000000000, &[0xc0, 0x01, 0x05]), // -2.5
+            (0x400a000000000000, &[0x80, 0x01, 0x0d]), // 3.25
+            (0x3fb999999999999a, &[0x80, 0xfc, 0x0c, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcd]), // 0.1
+            (0xc034000000000000, &[0xc0, 0x04, 0x05]), // -20
+            (0xc018000000000000, &[0xc0, 0x02, 0x03]), // -6
+            (0x405edd2f1a9fbe77, &[0x80, 0x06, 0x1e, 0xdd, 0x2f, 0x1a, 0x9f, 0xbe, 0x77]), // 123.456
+            (0x406fe00000000000, &[0x80, 0x07, 0x00, 0xff]), // 255
+            (0x7e37e43c8800759c, &[0x81, 0x03, 0xe4, 0x05, 0xf9, 0x0f, 0x22, 0x00, 0x1d, 0x67]), // 1e300
+            (0x81a56e1fc2f8f359, &[0xc1, 0xfc, 0x1b, 0x15, 0x6e, 0x1f, 0xc2, 0xf8, 0xf3, 0x59]), // -1e-300
+            (0x0010000000000000, &[0x81, 0xfc, 0x02, 0x01]), // the smallest normal
+            (0x0000000000000001, &[0x81, 0xfc, 0x01, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01]), // the smallest subnormal
+            (0x7fefffffffffffff, &[0x81, 0x03, 0xff, 0x1f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), // the largest
+            (0x7ff0000000000000, &[0x40]), // infinity
+            (0xfff0000000000000, &[0x41]), // -infinity
+        ];
+        for (bits, octets) in pairs {
+            let value = f64::from_bits(bits);
+            assert_eq!(real_of(octets).map(f64::to_bits), Some(bits), "read {value}");
+            assert_eq!(real_bytes(value), octets, "write {value}");
+        }
+        // libember writes not a number in the binary form; this writer uses the special value.
+        assert!(real_of(&[0x81, 0x04, 0x00, 0x03]).unwrap().is_nan());
+        assert_eq!(real_bytes(f64::NAN), [0x42]);
+        // libember_slim (C) writes minus infinity in the binary form.
+        assert_eq!(real_of(&[0xc1, 0x04, 0x00, 0x01]), Some(f64::NEG_INFINITY));
+        // Cut, and a mantissa too long.
+        assert_eq!(real_of(&[0x81, 0x00]), None);
+        assert_eq!(real_of(&[0x80, 0x00, 1, 2, 3, 4, 5, 6, 7, 8, 9]), None);
     }
 
     /// Checks the RELATIVE-OID round trip and a cut value.
