@@ -294,7 +294,7 @@ export class EmberView {
       for (let index = 0; index < Math.min(first.path.length, second.path.length); index++) if (first.path[index] !== second.path[index]) return first.path[index] - second.path[index];
       return first.path.length - second.path.length;
     });
-    const mark: Record<string, string> = { node: '', parameter: '=', matrix: '#', function: 'ƒ' };
+    const mark: Record<string, string> = { node: '', parameter: '=', matrix: '#', function: 'ƒ', template: 'T' };
     tree.innerHTML = all.map((element) => {
       const path = dot(element.path), isNode = element.kind === 'node';
       const caret = isNode ? (this.expand.has(path) ? '▾' : '▸') : mark[element.kind] ?? '';

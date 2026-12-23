@@ -48,7 +48,7 @@
 //!
 //! for message in Decoder::default().push(&wire) {
 //!     let Message::Ember(payload) = message else { continue };
-//!     let Item::Element(element) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+//!     let Item::Element(element) = &decode(&payload).unwrap().items[0] else { panic!("not an element") };
 //!     assert_eq!((element.path.as_slice(), &element.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
 //! }
 //! ```

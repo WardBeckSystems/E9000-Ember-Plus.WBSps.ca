@@ -165,7 +165,9 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
         if consumer.decoder.checksum_errors + consumer.decoder.bad_frames + consumer.decoder.oversized_messages > 0 { Grade::Fail } else { Grade::Pass },
         format!("{} frames, {} CRC errors, {} broken, {} too long, {} multi-packet messages", consumer.decoder.frames, consumer.decoder.checksum_errors, consumer.decoder.bad_frames, consumer.decoder.oversized_messages, consumer.decoder.multi_packet),
     ));
-    out.push(check("decode", of(&consumer.decode_errors, false), summary(&consumer.decode_errors, format!("{} messages, all Glow", consumer.messages))));
+    // A message that does not decode fails; a part that was skipped warns.
+    let decode_problems: Vec<String> = consumer.decode_errors.iter().chain(&consumer.decode_warnings).cloned().collect();
+    out.push(check("decode", of(&decode_problems, consumer.decode_errors.is_empty()), summary(&decode_problems, format!("{} messages, all Glow", consumer.messages))));
 
     let slowest = consumer.answered.iter().filter(|(path, _)| !late.contains(&dotted(path))).max_by_key(|(_, took)| **took);
     let nodes = consumer.tree.values().filter(|element| element.kind == Kind::Node).count();
@@ -200,7 +202,8 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     // Numbers and identifiers.
     let mut problems = Vec::new();
     let mut ids: BTreeMap<(Vec<u32>, String), Vec<u32>> = BTreeMap::new();
-    for element in tree.values() {
+    // A template is a definition: it can be with no identifier of its own.
+    for element in tree.values().filter(|element| element.kind != Kind::Template) {
         match &element.identifier {
             None => problems.push(format!("{} has no identifier", dotted(&element.path))),
             Some(id) => {

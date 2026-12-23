@@ -170,7 +170,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             }
             opened.stats = json!({
                 "messages": consumer.messages, "bytes": consumer.bytes_in, "frames": consumer.decoder.frames, "crc_errors": consumer.decoder.checksum_errors,
-                "bad_frames": consumer.decoder.bad_frames, "oversized_messages": consumer.decoder.oversized_messages, "decode_errors": consumer.decode_errors, "elements": consumer.tree.len(),
+                "bad_frames": consumer.decoder.bad_frames, "oversized_messages": consumer.decoder.oversized_messages, "decode_errors": consumer.decode_errors.iter().chain(&consumer.decode_warnings).collect::<Vec<_>>(), "elements": consumer.tree.len(),
                 "keepalive_ms": consumer.keepalive_round_trip.map(|round_trip| (round_trip.as_secs_f64() * 1e4).round() / 10.0),
             });
         }

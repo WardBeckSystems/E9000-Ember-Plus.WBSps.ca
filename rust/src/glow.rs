@@ -53,6 +53,10 @@ pub const TUPLE_ITEM: u32 = 21;
 pub const INVOCATION: u32 = 22;
 /// The APPLICATION tag of an invocation result.
 pub const INVOCATION_RESULT: u32 = 23;
+/// The APPLICATION tag of a template.
+pub const TEMPLATE: u32 = 24;
+/// The APPLICATION tag of a qualified template.
+pub const QUALIFIED_TEMPLATE: u32 = 25;
 
 // The command numbers.
 /// The command subscribe.
@@ -192,6 +196,8 @@ pub enum Kind {
     Parameter,
     Matrix,
     Function,
+    /// A template definition (Glow DTD 2.40): the structure that other elements refer to.
+    Template,
 }
 
 impl Kind {
@@ -202,6 +208,7 @@ impl Kind {
             Kind::Parameter => "parameter",
             Kind::Matrix => "matrix",
             Kind::Function => "function",
+            Kind::Template => "template",
         }
     }
 }
@@ -251,6 +258,8 @@ pub struct Element {
     // Function fields.
     pub arguments: Option<Vec<(i64, String)>>,
     pub result: Option<Vec<(i64, String)>>,
+    /// Template field: the element that the template defines, then each element below it.
+    pub template: Vec<Element>,
     /// The children sent with it (nested, by number).
     pub children: Vec<Element>,
 }
@@ -262,7 +271,7 @@ impl Element {
             kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, value: None, minimum: None, maximum: None,
             access: None, format: None, enumeration: None, step: None, parameter_type: None, enum_map: Vec::new(), matrix_type: None,
             addressing_mode: None, target_count: None, source_count: None, maximum_total: None, maximum_per_target: None, labels: Vec::new(),
-            targets: None, sources: None, connections: Vec::new(), arguments: None, result: None, children: Vec::new(),
+            targets: None, sources: None, connections: Vec::new(), arguments: None, result: None, template: Vec::new(), children: Vec::new(),
         }
     }
     /// Gives an element with no identifier. Why: commands and writes name an element by its path only.
@@ -323,6 +332,8 @@ impl Element {
                 fields.extend(self.arguments.as_ref().map(|arguments| Tlv::context_field(2, tuple(arguments))));
                 fields.extend(self.result.as_ref().map(|result_items| Tlv::context_field(3, tuple(result_items))));
             }
+            // A template has no contents SET: `tlv` writes its fields.
+            Kind::Template => return None,
         }
         (!fields.is_empty()).then(|| Tlv::set(fields))
     }
@@ -338,9 +349,19 @@ impl Element {
             (Kind::Matrix, true) => QUALIFIED_MATRIX,
             (Kind::Function, false) => FUNCTION,
             (Kind::Function, true) => QUALIFIED_FUNCTION,
+            (Kind::Template, false) => TEMPLATE,
+            (Kind::Template, true) => QUALIFIED_TEMPLATE,
         };
         let mut fields = vec![if qualified { Tlv::context_field(0, Tlv::relative_oid(&self.path)) } else { Tlv::context_field(0, Tlv::integer(self.number() as i64)) }];
         fields.extend(self.contents().map(|contents| Tlv::context_field(1, contents)));
+        if self.kind == Kind::Template {
+            if let Some(defined) = self.template.first() {
+                let mut element = defined.clone();
+                element.children = self.template[1..].iter().filter(|below| below.path.len() == element.path.len() + 1).cloned().collect();
+                fields.push(Tlv::context_field(1, element.tlv(false)));
+            }
+            fields.extend(self.description.as_ref().map(|description| Tlv::context_field(2, Tlv::utf8(description))));
+        }
         if !self.children.is_empty() {
             fields.push(Tlv::context_field(2, collection(self.children.iter().map(|child| child.tlv(false)).collect())));
         }
@@ -366,7 +387,10 @@ impl Element {
                 map.insert(key.into(), value);
             }
         };
-        put("identifier", json!(self.identifier));
+        put("identifier", json!(self.identifier.as_ref().or_else(|| self.template.first().and_then(|defined| defined.identifier.as_ref()))));
+        if !self.template.is_empty() {
+            put("template", json!(self.template.iter().map(Element::json).collect::<Vec<_>>()));
+        }
         put("description", json!(self.description));
         put("isOnline", json!(self.is_online));
         put("value", self.value.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
@@ -479,25 +503,48 @@ pub enum Item {
     InvocationResult { id: i32, success: bool, result: Vec<Value> },
 }
 
+/// The largest number of warnings kept of one message. Why: a bad message must not fill the memory.
+const WARNINGS_MAXIMUM: usize = 100;
+
+/// What a Glow message held: the items that could be read, and a warning for each part that was skipped.
+///
+/// Why: one element that this reader does not know (a newer DTD) must not hide its siblings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Decoded {
+    pub items: Vec<Item>,
+    pub warnings: Vec<String>,
+}
+
+impl Decoded {
+    /// Adds a warning (at most `WARNINGS_MAXIMUM`). Why: each skipped part is told.
+    fn warn(&mut self, warning: String) {
+        if self.warnings.len() < WARNINGS_MAXIMUM {
+            self.warnings.push(warning);
+        }
+    }
+}
+
 /// Reads a Glow message into items, each element with its whole path. Why: each message received.
-pub fn decode(bytes: &[u8]) -> Result<Vec<Item>, String> {
+///
+/// Errors: the message is not BER, or not a Glow root. A part that cannot be read gives a warning.
+pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
     let (root_tlv, _) = ber::read(bytes).map_err(|read_error| read_error.to_string())?;
     if (root_tlv.class, root_tlv.tag) != (APPLICATION, ROOT) {
         return Err(format!("not a Glow root (tag {} class {})", root_tlv.tag, root_tlv.class));
     }
-    let mut out = Vec::new();
+    let mut out = Decoded::default();
     for inner in root_tlv.kids() {
         match (inner.class, inner.tag) {
             (APPLICATION, ROOT_ELEMENT_COLLECTION) => {
                 for wrapper in inner.kids() {
                     for element in wrapper.kids() {
-                        walk(element, &[], None, &mut out)?;
+                        walk(element, &[], None, &mut out);
                     }
                 }
             }
-            (APPLICATION, INVOCATION_RESULT) => out.push(result_of(inner)),
+            (APPLICATION, INVOCATION_RESULT) => out.items.push(result_of(inner)),
             (APPLICATION, 6) => {} // Streams: not used here.
-            _ => return Err(format!("unknown root content (tag {})", inner.tag)),
+            _ => out.warn(format!("unknown root content (tag {} class {}) skipped", inner.tag, inner.class)),
         }
     }
     Ok(out)
@@ -513,9 +560,11 @@ fn result_of(result_tlv: &Tlv) -> Item {
 }
 
 /// Reads one element (or command) under `parent`, and its children. Why: `decode` uses it for both forms.
-fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Vec<Item>) -> Result<(), String> {
+fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Decoded) {
+    let place = || if parent.is_empty() { "root".to_string() } else { parent.iter().map(u32::to_string).collect::<Vec<_>>().join(".") };
     if element_tlv.class != APPLICATION {
-        return Err(format!("element of class {}", element_tlv.class));
+        out.warn(format!("under {}: an element of class {} skipped", place(), element_tlv.class));
+        return;
     }
     let (kind, qualified) = match element_tlv.tag {
         NODE => (Kind::Node, false),
@@ -526,28 +575,58 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
         QUALIFIED_MATRIX => (Kind::Matrix, true),
         FUNCTION => (Kind::Function, false),
         QUALIFIED_FUNCTION => (Kind::Function, true),
+        TEMPLATE => (Kind::Template, false),
+        QUALIFIED_TEMPLATE => (Kind::Template, true),
         COMMAND => {
-            let command_number = element_tlv.field(0).and_then(Tlv::as_integer).ok_or("command without a number")?;
+            let Some(command_number) = element_tlv.field(0).and_then(Tlv::as_integer) else {
+                out.warn(format!("under {}: a command without a number skipped", place()));
+                return;
+            };
             let invocation = element_tlv.field(2).map(|invocation_tlv| {
                 let id = invocation_tlv.field(0).and_then(Tlv::as_integer).unwrap_or(0) as i32;
                 let arguments = invocation_tlv.field(1).map(|tuple| tuple.kids().iter().filter_map(|wrapper| wrapper.kids().first().and_then(Value::of)).collect()).unwrap_or_default();
                 (id, arguments)
             });
-            out.push(Item::Command { path: parent.to_vec(), kind: parent_kind, command_number, invocation });
-            return Ok(());
+            out.items.push(Item::Command { path: parent.to_vec(), kind: parent_kind, command_number, invocation });
+            return;
         }
-        TARGET | SOURCE => return Ok(()),
-        other_tag => return Err(format!("unknown element (application tag {other_tag})")),
+        TARGET | SOURCE => return,
+        other_tag => {
+            out.warn(format!("under {}: an unknown element (application tag {other_tag}) skipped", place()));
+            return;
+        }
     };
     let path = if qualified {
-        element_tlv.field(0).and_then(Tlv::as_relative_oid).ok_or("qualified element without a path")?
+        let Some(element_path) = element_tlv.field(0).and_then(Tlv::as_relative_oid).filter(|element_path| !element_path.is_empty()) else {
+            out.warn(format!("under {}: a qualified element without a good path skipped", place()));
+            return;
+        };
+        element_path
     } else {
-        let number = element_tlv.field(0).and_then(Tlv::as_integer).ok_or("element without a number")?;
+        let number = element_tlv.field(0).and_then(Tlv::as_integer);
+        let Some(number) = number.and_then(|number| u32::try_from(number).ok()) else {
+            out.warn(format!("under {}: an element with the number {} skipped", place(), number.map_or("missing".to_string(), |number| number.to_string())));
+            return;
+        };
         let mut element_path = parent.to_vec();
-        element_path.push(u32::try_from(number).map_err(|_| format!("element number {number}"))?);
+        element_path.push(number);
         element_path
     };
     let mut element = Element::bare(kind, path.clone());
+    if kind == Kind::Template {
+        // The template's element is read apart: it is a definition, not an element of the tree.
+        element.description = element_tlv.field(2).and_then(Tlv::as_text);
+        if let Some(definition) = element_tlv.field(1) {
+            let mut inside = Decoded::default();
+            walk(definition, &path[..path.len() - 1], None, &mut inside);
+            element.template = inside.items.into_iter().filter_map(|item| if let Item::Element(defined) = item { Some(defined) } else { None }).collect();
+            for warning in inside.warnings {
+                out.warn(warning);
+            }
+        }
+        out.items.push(Item::Element(element));
+        return;
+    }
     if let Some(contents) = element_tlv.field(1) {
         let text_field = |field_number| contents.field(field_number).and_then(Tlv::as_text);
         let integer_field = |field_number| contents.field(field_number).and_then(Tlv::as_integer);
@@ -586,6 +665,7 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 element.arguments = contents.field(2).map(tuple);
                 element.result = contents.field(3).map(tuple);
             }
+            Kind::Template => {}
         }
     }
     if kind == Kind::Matrix {
@@ -608,15 +688,14 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 .collect();
         }
     }
-    out.push(Item::Element(element));
+    out.items.push(Item::Element(element));
     if let Some(child_collection) = element_tlv.field(2) {
         for wrapper in child_collection.kids() {
             for child in wrapper.kids() {
-                walk(child, &path, Some(kind), out)?;
+                walk(child, &path, Some(kind), out);
             }
         }
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -651,7 +730,7 @@ mod tests {
         matrix.connections = vec![Connection { target: 1, sources: vec![2, 3], operation: None, disposition: Some(0) }];
         node.children = vec![parameter.clone(), enumerated.clone(), function.clone(), matrix.clone()];
         let bytes = root(vec![node.tlv(false)]);
-        let items = decode(&bytes).unwrap();
+        let items = decode(&bytes).unwrap().items;
         let read_elements: Vec<Element> = items.into_iter().filter_map(|item| if let Item::Element(element) = item { Some(element) } else { None }).collect();
         assert_eq!(read_elements.len(), 5);
         let mut bare_node = node.clone();
@@ -662,21 +741,64 @@ mod tests {
         assert_eq!(read_elements[3], function);
         assert_eq!(read_elements[4], matrix);
         // The qualified form.
-        let items = decode(&elements(&[parameter.clone()])).unwrap();
+        let items = decode(&elements(&[parameter.clone()])).unwrap().items;
         assert_eq!(items, vec![Item::Element(parameter)]);
     }
 
     /// Checks the commands, an invocation, its result and a connection change.
     #[test]
     fn commands_and_results() {
-        assert_eq!(decode(&command(&[], Kind::Node, GET_DIRECTORY, None)).unwrap(), vec![Item::Command { path: vec![], kind: None, command_number: GET_DIRECTORY, invocation: None }]);
-        let commands = decode(&command(&[1, 2, 7], Kind::Node, GET_DIRECTORY, None)).unwrap();
+        assert_eq!(decode(&command(&[], Kind::Node, GET_DIRECTORY, None)).unwrap().items, vec![Item::Command { path: vec![], kind: None, command_number: GET_DIRECTORY, invocation: None }]);
+        let commands = decode(&command(&[1, 2, 7], Kind::Node, GET_DIRECTORY, None)).unwrap().items;
         assert!(matches!(&commands[1], Item::Command { path, kind: Some(Kind::Node), command_number: GET_DIRECTORY, .. } if path == &vec![1, 2, 7]));
-        let commands = decode(&command(&[1, 4], Kind::Function, INVOKE, Some((9, &[Value::Text("{}".into())])))).unwrap();
+        let commands = decode(&command(&[1, 4], Kind::Function, INVOKE, Some((9, &[Value::Text("{}".into())])))).unwrap().items;
         assert!(matches!(&commands[1], Item::Command { command_number: INVOKE, invocation: Some((9, arguments)), .. } if arguments == &vec![Value::Text("{}".into())]));
-        let results = decode(&invocation_result(9, false, &[Value::Text("no".into())])).unwrap();
+        let results = decode(&invocation_result(9, false, &[Value::Text("no".into())])).unwrap().items;
         assert_eq!(results, vec![Item::InvocationResult { id: 9, success: false, result: vec![Value::Text("no".into())] }]);
-        let changes = decode(&connect(&[2, 1], 3, &[4], OPERATION_CONNECT)).unwrap();
+        let changes = decode(&connect(&[2, 1], 3, &[4], OPERATION_CONNECT)).unwrap().items;
         assert!(matches!(&changes[0], Item::Element(element) if element.connections[0].sources == vec![4] && element.connections[0].operation == Some(OPERATION_CONNECT)));
+    }
+
+    /// Gives the paths of the elements read. Why: the tests check which elements came out.
+    fn paths(decoded: &Decoded) -> Vec<(Kind, Vec<u32>)> {
+        decoded.items.iter().filter_map(|item| if let Item::Element(element) = item { Some((element.kind, element.path.clone())) } else { None }).collect()
+    }
+
+    /// Checks that a template is read, and that an unknown element at the root drops only itself (issue #2).
+    #[test]
+    fn a_template_is_read_and_an_unknown_root_element_is_skipped() {
+        let mut template = Element::bare(Kind::Template, vec![1, 9]);
+        template.description = Some("a strip".into());
+        let mut strip = Element::new(Kind::Node, vec![1, 9], "strip");
+        strip.is_online = Some(true);
+        template.template = vec![strip, Element::new(Kind::Parameter, vec![1, 9, 1], "gain")];
+        let unknown = Tlv::application(99, vec![Tlv::context_field(0, Tlv::integer(1))]);
+        let node = Element::new(Kind::Node, vec![1], "node");
+        let parameter = Element::new(Kind::Parameter, vec![2], "gain");
+        let decoded = decode(&root(vec![template.tlv(true), unknown, node.tlv(true), parameter.tlv(true)])).unwrap();
+        assert_eq!(decoded.items, vec![Item::Element(template), Item::Element(node), Item::Element(parameter)]);
+        assert_eq!(decoded.warnings.len(), 1, "{:?}", decoded.warnings);
+    }
+
+    /// Checks that an unknown element, a bad number, another class and unknown root content drop only themselves (issue #2).
+    #[test]
+    fn a_bad_element_does_not_drop_its_siblings() {
+        let parameter = |number: u32| Element::new(Kind::Parameter, vec![1, number], "gain");
+        let children = |middle: Tlv| {
+            let mut node = Element::new(Kind::Node, vec![1], "node").tlv(false);
+            if let ber::TlvValue::Constructed(fields) = &mut node.value {
+                fields.push(Tlv::context_field(2, collection(vec![parameter(1).tlv(false), middle, parameter(3).tlv(false)])));
+            }
+            decode(&root(vec![node])).unwrap()
+        };
+        let negative = Tlv::application(PARAMETER, vec![Tlv::context_field(0, Tlv::integer(-1))]);
+        for middle in [Tlv::application(99, Vec::new()), negative, Tlv::integer(5), Tlv::application(QUALIFIED_NODE, Vec::new()), Tlv::application(COMMAND, Vec::new())] {
+            let decoded = children(middle);
+            assert_eq!(paths(&decoded), [(Kind::Node, vec![1]), (Kind::Parameter, vec![1, 1]), (Kind::Parameter, vec![1, 3])]);
+            assert_eq!(decoded.warnings.len(), 1, "{:?}", decoded.warnings);
+        }
+        let message = Tlv::application(ROOT, vec![Tlv::application(77, Vec::new())]).encode();
+        assert_eq!(decode(&message).unwrap().warnings.len(), 1);
+        assert!(decode(&Tlv::application(NODE, Vec::new()).encode()).is_err());
     }
 }

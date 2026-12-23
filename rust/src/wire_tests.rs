@@ -6,10 +6,12 @@
 //! not the unit tests of one file.
 
 use crate::connection::ConsumerConnection;
-use crate::glow::{self, Item, Kind, Value};
+use crate::ber::Tlv;
+use crate::glow::{self, Element, Item, Kind, Value};
 use crate::s101::{Decoder, Message};
 use crate::tester::{self, Grade};
 use crate::tree::tests::Fake;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A recorded GetDirectory reply of another provider (hexadecimal). Why: the reader must read a provider that is not ours.
@@ -23,7 +25,7 @@ fn another_providers_reply_reads() {
     let messages = decoder.push(&bytes);
     assert_eq!(decoder.checksum_errors, 0);
     let Some(Message::Ember(payload)) = messages.first() else { panic!("no Glow message") };
-    let items = glow::decode(payload).unwrap();
+    let items = glow::decode(payload).unwrap().items;
     let names: Vec<String> = items.iter().filter_map(|item| if let Item::Element(element) = item { element.identifier.clone() } else { None }).collect();
     assert_eq!(names, ["Control Surface 1", "Control Surface 2", "Control Surface 3"]);
     assert!(items.iter().all(|item| matches!(item, Item::Element(element) if element.kind == Kind::Node && element.path.len() == 1 && element.is_online == Some(true))));
@@ -217,4 +219,78 @@ fn the_provider_closes_a_consumer_that_never_ends_a_message() {
     // Writes of other tests can come first; the end of the stream (or a reset) comes when the provider closes.
     let outcome = stream.read_to_end(&mut Vec::new());
     assert!(outcome.is_ok() || outcome.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset), "closed, not timed out: {outcome:?}");
+}
+
+/// What a scripted provider was sent. Why: the tests check the requests.
+type Received = Arc<Mutex<Vec<Item>>>;
+
+/// Serves a provider that answers each item with the Glow payloads that `answer` gives for it. It answers keep-alives
+/// while `keepalives` is true. Gives its address and what it was sent. Why: the tests need trees that the WBS Ember
+/// tree does not have, and providers that misbehave.
+fn scripted(keepalives: bool, answer: impl Fn(&Item) -> Vec<Vec<u8>> + Send + Sync + 'static) -> (String, Received) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let received: Received = Default::default();
+    let log = received.clone();
+    let answer = Arc::new(answer);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let (log, answer) = (log.clone(), answer.clone());
+            std::thread::spawn(move || {
+                let mut decoder = Decoder::default();
+                let mut buffer = [0u8; 4096];
+                loop {
+                    let byte_count = match stream.read(&mut buffer) {
+                        Ok(0) | Err(_) => return,
+                        Ok(byte_count) => byte_count,
+                    };
+                    for message in decoder.push(&buffer[..byte_count]) {
+                        let mut replies: Vec<u8> = Vec::new();
+                        match message {
+                            Message::KeepaliveRequest if keepalives => replies = crate::s101::keepalive_response(),
+                            Message::Ember(payload) => {
+                                for item in glow::decode(&payload).unwrap().items {
+                                    replies.extend(answer(&item).iter().flat_map(|reply| crate::s101::ember_frames(reply).concat()));
+                                    log.lock().unwrap().push(item);
+                                }
+                            }
+                            _ => {}
+                        }
+                        if stream.write_all(&replies).is_err() {
+                            return;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    (address, received)
+}
+
+/// Gives the path of a GetDirectory command (None for another item). Why: the scripted providers answer it.
+fn directory_asked(item: &Item) -> Option<&[u32]> {
+    match item {
+        Item::Command { path, command_number: glow::GET_DIRECTORY, .. } => Some(path),
+        _ => None,
+    }
+}
+
+/// Gives the grade and the detail of the check `name`. Why: the tests read one check.
+fn graded(checks: &[tester::Check], name: &str) -> (Grade, String) {
+    checks.iter().find(|check| check.name == name).map(|check| (check.grade, check.detail.clone())).unwrap_or_else(|| panic!("no check {name}"))
+}
+
+/// Checks that the tester warns (not fails) for an element that it does not know, and reads the rest (issue #2).
+#[test]
+fn the_tester_warns_for_an_unknown_element() {
+    let (address, _) = scripted(true, |item| match directory_asked(item) {
+        Some([]) => vec![glow::root(vec![Tlv::application(99, Vec::new()), Element::new(Kind::Parameter, vec![1], "gain").tlv(false)])],
+        _ => Vec::new(),
+    });
+    let (checks, tree) = tester::run(&address);
+    assert!(tree.contains_key(&vec![1]));
+    let (grade, detail) = graded(&checks, "decode");
+    assert_eq!(grade, Grade::Warn, "{detail}");
+    assert!(detail.contains("application tag 99"), "{detail}");
 }

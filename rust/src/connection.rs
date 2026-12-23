@@ -27,6 +27,8 @@ pub struct ConsumerConnection {
     pub keepalive_round_trip: Option<Duration>,
     pub messages: u64,
     pub decode_errors: Vec<String>,
+    /// The parts of messages that were skipped (the rest of each message was read).
+    pub decode_warnings: Vec<String>,
     pub bytes_in: u64,
     next_invocation: i32,
 }
@@ -50,7 +52,7 @@ impl ConsumerConnection {
         stream.set_nodelay(true).ok();
         Ok(ConsumerConnection {
             stream, decoder: Decoder::default(), tree: BTreeMap::new(), asked: BTreeMap::new(), answered: BTreeMap::new(), results: BTreeMap::new(),
-            keepalive_sent: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), bytes_in: 0, next_invocation: 1,
+            keepalive_sent: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
         })
     }
 
@@ -129,8 +131,10 @@ impl ConsumerConnection {
                 Message::Ember(payload) => {
                     self.messages += 1;
                     match glow::decode(&payload) {
-                        Ok(items) => {
-                            for item in items {
+                        Ok(decoded) => {
+                            let room = 20usize.saturating_sub(self.decode_warnings.len());
+                            self.decode_warnings.extend(decoded.warnings.into_iter().take(room));
+                            for item in decoded.items {
                                 match item {
                                     Item::Element(element) => {
                                         got.push(element.clone());
@@ -174,6 +178,9 @@ impl ConsumerConnection {
         };
         macro_rules! over {
             ($($field:ident),*) => { $( if element.$field.is_some() { old.$field = element.$field.clone(); } )* };
+        }
+        if !element.template.is_empty() {
+            old.template = element.template.clone();
         }
         over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, parameter_type, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
         if !element.enum_map.is_empty() {

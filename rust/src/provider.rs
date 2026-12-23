@@ -148,7 +148,12 @@ fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receive
                             *requests.lock().unwrap() += 1;
                             last_request = Instant::now();
                             let items = match glow::decode(&payload) {
-                                Ok(decoded) => decoded,
+                                Ok(decoded) => {
+                                    if let Some(warning) = decoded.warnings.first() {
+                                        crate::event(format!("a message read in part: {warning}"));
+                                    }
+                                    decoded.items
+                                }
                                 Err(error) => {
                                     crate::event(format!("a message that does not decode: {error}"));
                                     continue;
