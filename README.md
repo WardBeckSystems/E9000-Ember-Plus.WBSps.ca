@@ -93,6 +93,8 @@ click a provider, then open its nodes in the viewer. Other equipment can only re
 | EMBER+ VIEWER | The tree: click a node to open or close it, click an element to see its fields. Click the value of a read/write parameter to set it (Enter sends, Escape stops). INVOKE runs a function. A matrix shows its crosspoints (or a list and a CONNECT bar when it is too big). |
 | EMBER+ TEST | The verdict, then one lamp for each check, with its detail |
 
+The viewer subscribes to the streams (meters) of each open node, and unsubscribes when the node or the viewer closes.
+
 ## Ins and outs
 
 <!-- made:io -->

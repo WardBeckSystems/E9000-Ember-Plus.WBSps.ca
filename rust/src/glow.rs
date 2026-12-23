@@ -21,10 +21,16 @@ pub const COMMAND: u32 = 2;
 pub const NODE: u32 = 3;
 /// The APPLICATION tag of an element collection.
 pub const ELEMENT_COLLECTION: u32 = 4;
+/// The APPLICATION tag of a stream entry.
+pub const STREAM_ENTRY: u32 = 5;
+/// The APPLICATION tag of a stream collection.
+pub const STREAM_COLLECTION: u32 = 6;
 /// The APPLICATION tag of a string integer pair.
 pub const STRING_INTEGER_PAIR: u32 = 7;
 /// The APPLICATION tag of a string integer collection.
 pub const STRING_INTEGER_COLLECTION: u32 = 8;
+/// The APPLICATION tag of a stream description.
+pub const STREAM_DESCRIPTION: u32 = 12;
 /// The APPLICATION tag of a qualified parameter.
 pub const QUALIFIED_PARAMETER: u32 = 9;
 /// The APPLICATION tag of a qualified node.
@@ -244,6 +250,10 @@ pub struct Element {
     pub step: Option<Value>,
     pub parameter_type: Option<i64>,
     pub enum_map: Vec<(String, i64)>,
+    /// The stream that carries the parameter's changes (to a consumer that subscribed).
+    pub stream_identifier: Option<i64>,
+    /// Where the value is in an octet stream entry: (the StreamFormat number, the byte offset).
+    pub stream_descriptor: Option<(i64, i64)>,
     // Matrix fields.
     pub matrix_type: Option<i64>,
     pub addressing_mode: Option<i64>,
@@ -269,7 +279,7 @@ impl Element {
     pub fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element {
         Element {
             kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, value: None, minimum: None, maximum: None,
-            access: None, format: None, enumeration: None, step: None, parameter_type: None, enum_map: Vec::new(), matrix_type: None,
+            access: None, format: None, enumeration: None, step: None, parameter_type: None, enum_map: Vec::new(), stream_identifier: None, stream_descriptor: None, matrix_type: None,
             addressing_mode: None, target_count: None, source_count: None, maximum_total: None, maximum_per_target: None, labels: Vec::new(),
             targets: None, sources: None, connections: Vec::new(), arguments: None, result: None, template: Vec::new(), children: Vec::new(),
         }
@@ -310,6 +320,8 @@ impl Element {
                 fields.extend(self.is_online.map(|online| Tlv::context_field(9, Tlv::boolean(online))));
                 fields.extend(value_field(11, &self.step));
                 fields.extend(integer_field(13, self.parameter_type));
+                fields.extend(integer_field(14, self.stream_identifier));
+                fields.extend(self.stream_descriptor.map(|(format, offset)| Tlv::context_field(16, Tlv::application(STREAM_DESCRIPTION, vec![Tlv::context_field(0, Tlv::integer(format)), Tlv::context_field(1, Tlv::integer(offset))]))));
                 if !self.enum_map.is_empty() {
                     let pairs = self.enum_map.iter().map(|(name, number)| Tlv::context_field(0, Tlv::application(STRING_INTEGER_PAIR, vec![Tlv::context_field(0, Tlv::utf8(name)), Tlv::context_field(1, Tlv::integer(*number))]))).collect();
                     fields.push(Tlv::context_field(15, Tlv::application(STRING_INTEGER_COLLECTION, pairs)));
@@ -400,6 +412,8 @@ impl Element {
         put("access", json!(self.access));
         put("format", json!(self.format));
         put("type", json!(self.parameter_type));
+        put("streamIdentifier", json!(self.stream_identifier));
+        put("streamDescriptor", json!(self.stream_descriptor.map(|(format, offset)| json!({"format": format, "offset": offset}))));
         let names: Vec<(String, i64)> = if !self.enum_map.is_empty() {
             self.enum_map.clone()
         } else {
@@ -490,6 +504,43 @@ pub fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8> {
     Tlv::application(ROOT, vec![Tlv::application(INVOCATION_RESULT, vec![Tlv::context_field(0, Tlv::integer(id as i64)), Tlv::context_field(1, Tlv::boolean(success)), Tlv::context_field(2, tuple)])]).encode()
 }
 
+/// Gives a Glow message with a StreamCollection of (stream identifier, value). Why: a provider sends stream values so.
+pub fn streams(entries: &[(i64, Value)]) -> Vec<u8> {
+    let entry_list = entries.iter().map(|(identifier, value)| Tlv::context_field(0, Tlv::application(STREAM_ENTRY, vec![Tlv::context_field(0, Tlv::integer(*identifier)), Tlv::context_field(1, value.tlv())]))).collect();
+    Tlv::application(ROOT, vec![Tlv::application(STREAM_COLLECTION, entry_list)]).encode()
+}
+
+/// Gives the number of bytes of a value in a StreamFormat (None: not a format of the DTD).
+///
+/// Why: a format number holds the type (bits 3 and up: unsigned, signed, float), the size (bits 1 and 2) and the byte order (bit 0).
+pub fn stream_size(format: i64) -> Option<usize> {
+    matches!(format, 0 | 2..=8 | 10..=15 | 20..=23).then(|| 1 << ((format >> 1) & 3))
+}
+
+/// Reads the value of a StreamFormat at `offset` of an octet stream entry (None: unknown format, or past the end).
+///
+/// Why: several parameters can share one stream identifier, each at its own offset.
+pub fn stream_value(format: i64, offset: i64, octets: &[u8]) -> Option<Value> {
+    let size = stream_size(format)?;
+    let start = usize::try_from(offset).ok()?;
+    let part = octets.get(start..start.checked_add(size)?)?;
+    let little_endian = format & 1 == 1;
+    let mut bits: u64 = 0;
+    for position in 0..size {
+        bits = (bits << 8) | part[if little_endian { size - 1 - position } else { position }] as u64;
+    }
+    Some(match (format >> 3, size) {
+        // An unsigned value above the largest integer goes out as a real.
+        (0, _) => i64::try_from(bits).map(Value::Integer).unwrap_or(Value::Real(bits as f64)),
+        (1, _) => {
+            let unused_bits = 64 - 8 * size as u32;
+            Value::Integer(((bits << unused_bits) as i64) >> unused_bits)
+        }
+        (_, 4) => Value::Real(f32::from_bits(bits as u32) as f64),
+        _ => Value::Real(f64::from_bits(bits)),
+    })
+}
+
 // ---- reading ----
 
 /// One item that a Glow message held. Why: the provider and the consumer act on each kind.
@@ -501,6 +552,8 @@ pub enum Item {
     /// A command on the element at `path` (of `kind`; the root when the path is empty).
     Command { path: Vec<u32>, kind: Option<Kind>, command_number: i64, invocation: Option<(i32, Vec<Value>)> },
     InvocationResult { id: i32, success: bool, result: Vec<Value> },
+    /// One entry of a StreamCollection: the new value of the stream `identifier`.
+    Stream { identifier: i64, value: Value },
 }
 
 /// The largest number of warnings kept of one message. Why: a bad message must not fill the memory.
@@ -543,7 +596,15 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, String> {
                 }
             }
             (APPLICATION, INVOCATION_RESULT) => out.items.push(result_of(inner)),
-            (APPLICATION, 6) => {} // Streams: not used here.
+            (APPLICATION, STREAM_COLLECTION) => {
+                for entry in inner.kids().iter().filter_map(|wrapper| wrapper.kids().first()) {
+                    let identifier = entry.field(0).and_then(Tlv::as_integer);
+                    match (identifier, entry.field(1).and_then(Value::of)) {
+                        (Some(identifier), Some(value)) if (entry.class, entry.tag) == (APPLICATION, STREAM_ENTRY) => out.items.push(Item::Stream { identifier, value }),
+                        _ => out.warn("a stream entry that cannot be read skipped".into()),
+                    }
+                }
+            }
             _ => out.warn(format!("unknown root content (tag {} class {}) skipped", inner.tag, inner.class)),
         }
     }
@@ -645,6 +706,8 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 element.is_online = contents.field(9).and_then(Tlv::as_boolean);
                 element.step = value_field(11);
                 element.parameter_type = integer_field(13);
+                element.stream_identifier = integer_field(14);
+                element.stream_descriptor = contents.field(16).and_then(|description| Some((description.field(0)?.as_integer()?, description.field(1)?.as_integer()?)));
                 if let Some(enumeration_collection) = contents.field(15) {
                     element.enum_map = enumeration_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|pair| Some((pair.field(0)?.as_text()?, pair.field(1)?.as_integer()?))).collect();
                 }
@@ -800,5 +863,37 @@ mod tests {
         let message = Tlv::application(ROOT, vec![Tlv::application(77, Vec::new())]).encode();
         assert_eq!(decode(&message).unwrap().warnings.len(), 1);
         assert!(decode(&Tlv::application(NODE, Vec::new()).encode()).is_err());
+    }
+
+    /// Checks each of the 18 stream formats, a negative value, an offset and the end of the octets (issue #4).
+    #[test]
+    fn stream_values_read_in_each_format() {
+        let unsigned: u64 = 0x0102_0304_0506_0708;
+        for (format, size) in [(0, 1), (2, 2), (4, 4), (6, 8), (8, 1), (10, 2), (12, 4), (14, 8)] {
+            // The value is the last `size` bytes of the pattern.
+            let big = unsigned.to_be_bytes()[8 - size..].to_vec();
+            let expected = Some(Value::Integer((unsigned & (u64::MAX >> (64 - 8 * size))) as i64));
+            let mut padded = vec![0xEE; 3];
+            padded.extend(&big);
+            assert_eq!(stream_value(format, 3, &padded), expected, "format {format}");
+            if size > 1 {
+                let little: Vec<u8> = big.iter().rev().copied().collect();
+                assert_eq!(stream_value(format + 1, 0, &little), expected, "format {}", format + 1);
+            }
+        }
+        for (format, size) in [(8, 1), (10, 2), (12, 4), (14, 8)] {
+            assert_eq!(stream_value(format, 0, &vec![0xFF; size]), Some(Value::Integer(-1)), "format {format}");
+            // The same bytes unsigned; 64 bits are above the largest integer.
+            let all_ones = u64::MAX >> (64 - 8 * size);
+            assert_eq!(stream_value(format - 8, 0, &vec![0xFF; size]), Some(i64::try_from(all_ones).map(Value::Integer).unwrap_or(Value::Real(all_ones as f64))), "format {}", format - 8);
+        }
+        assert_eq!(stream_value(20, 0, &(-1.5f32).to_be_bytes()), Some(Value::Real(-1.5)));
+        assert_eq!(stream_value(21, 0, &(-1.5f32).to_le_bytes()), Some(Value::Real(-1.5)));
+        assert_eq!(stream_value(22, 0, &(0.1f64).to_be_bytes()), Some(Value::Real(0.1)));
+        assert_eq!(stream_value(23, 0, &(0.1f64).to_le_bytes()), Some(Value::Real(0.1)));
+        assert_eq!(stream_value(21, 1, &[0; 4]), None);
+        assert_eq!(stream_value(21, -1, &[0; 8]), None);
+        assert_eq!(stream_value(1, 0, &[0; 8]), None);
+        assert_eq!((0..32).filter(|format| stream_size(*format).is_some()).count(), 18);
     }
 }

@@ -7,7 +7,7 @@
 
 use crate::glow::{self, Element, Item, Kind, Value};
 use crate::s101::{self, Decoder, Message};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
@@ -24,6 +24,10 @@ pub struct ConsumerConnection {
     /// The directories asked (path → when), and the time each took to answer.
     pub asked: BTreeMap<Vec<u32>, Instant>,
     pub answered: BTreeMap<Vec<u32>, Duration>,
+    /// The parameters of each stream, by stream identifier.
+    pub streams: BTreeMap<i64, BTreeSet<Vec<u32>>>,
+    /// The shortest octet stream entry received of each stream identifier, in bytes.
+    pub stream_lengths: BTreeMap<i64, usize>,
     /// The invocation results: id → (success, result).
     pub results: BTreeMap<i32, (bool, Vec<Value>)>,
     pub keepalive_sent: Option<Instant>,
@@ -58,7 +62,7 @@ impl ConsumerConnection {
         stream.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(|error| format!("{address}: {error}"))?;
         Ok(ConsumerConnection {
             stream, decoder: Decoder::default(), tree: BTreeMap::new(), asked: BTreeMap::new(), answered: BTreeMap::new(), results: BTreeMap::new(),
-            keepalive_sent: None, unanswered_since: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
+            streams: BTreeMap::new(), stream_lengths: BTreeMap::new(), keepalive_sent: None, unanswered_since: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
         })
     }
 
@@ -171,6 +175,7 @@ impl ConsumerConnection {
                                     Item::InvocationResult { id, success, result } => {
                                         self.results.insert(id, (success, result));
                                     }
+                                    Item::Stream { identifier, value } => self.stream(identifier, value),
                                     Item::Command { .. } => {}
                                 }
                             }
@@ -200,6 +205,13 @@ impl ConsumerConnection {
     ///
     /// Why: a provider can send only the fields that changed.
     fn merge(&mut self, element: Element) {
+        if let Some(identifier) = element.stream_identifier {
+            // A parameter is in one stream only.
+            for paths in self.streams.values_mut() {
+                paths.remove(&element.path);
+            }
+            self.streams.entry(identifier).or_default().insert(element.path.clone());
+        }
         let Some(old) = self.tree.get_mut(&element.path) else {
             self.tree.insert(element.path.clone(), element);
             return;
@@ -210,7 +222,7 @@ impl ConsumerConnection {
         if !element.template.is_empty() {
             old.template = element.template.clone();
         }
-        over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, parameter_type, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
+        over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, parameter_type, stream_identifier, stream_descriptor, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
         if !element.enum_map.is_empty() {
             old.enum_map = element.enum_map.clone();
         }
@@ -224,6 +236,29 @@ impl ConsumerConnection {
         }
         old.connections.sort_by_key(|connection| connection.target);
         old.kind = element.kind;
+    }
+
+    /// Sets the value of each parameter of a stream from one stream entry.
+    ///
+    /// Why: fast values (meters) come so. An integer, real or boolean entry is the value itself. An octet entry holds the
+    /// values of several parameters, each in the format and at the offset of its stream descriptor.
+    fn stream(&mut self, identifier: i64, value: Value) {
+        if let Value::Octets(octets) = &value {
+            let shortest = self.stream_lengths.entry(identifier).or_insert(octets.len());
+            *shortest = (*shortest).min(octets.len());
+        }
+        for path in self.streams.get(&identifier).into_iter().flatten() {
+            let Some(element) = self.tree.get_mut(path) else { continue };
+            let new_value = match (&value, element.stream_descriptor) {
+                (Value::Octets(octets), Some((format, offset))) => glow::stream_value(format, offset, octets),
+                // Octets with no descriptor are the value of an octet parameter only.
+                (Value::Octets(_), None) if element.parameter_type != Some(glow::TYPE_OCTETS) => None,
+                _ => Some(value.clone()),
+            };
+            if new_value.is_some() {
+                element.value = new_value;
+            }
+        }
     }
 
     /// Gives the nodes (and matrices) known whose directory was not asked. Why: the tester walks the whole tree.

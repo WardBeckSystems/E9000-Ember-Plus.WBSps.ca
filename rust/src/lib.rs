@@ -235,7 +235,7 @@ pub fn control(body: &Map<String, Value>) -> Result<Value, String> {
     // A write through the viewer goes to the provider that it has open (the address must be that provider).
     let opened = |request: &Map<String, Value>| -> Result<(), String> {
         if let Some(address) = request.get("addr").and_then(|value| value.as_str()) {
-            viewer::want(address, &[]);
+            viewer::keep(address);
         }
         Ok(())
     };

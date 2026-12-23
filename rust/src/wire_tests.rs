@@ -372,3 +372,101 @@ fn a_write_to_a_provider_that_never_reads_ends_in_an_error() {
     let error = outcome.recv_timeout(Duration::from_secs(60)).expect("the write hung");
     assert_eq!(error.as_deref(), Some("the provider stopped taking data"));
 }
+
+/// Gives a stream parameter at `path` of the stream `identifier`. Why: the stream tests need several.
+fn streamed(path: &[u32], identifier: i64, descriptor: Option<(i64, i64)>) -> Element {
+    let mut element = Element::new(Kind::Parameter, path.to_vec(), &format!("meter {}", path.last().unwrap()));
+    element.stream_identifier = Some(identifier);
+    element.stream_descriptor = descriptor;
+    element
+}
+
+/// Serves `parameters` at the root; each Subscribe gets `entries`. Why: the stream tests need a provider with meters.
+fn streaming(parameters: Vec<Element>, entries: Vec<(i64, Value)>) -> (String, Received) {
+    scripted(true, move |item| match item {
+        Item::Command { path, command_number: glow::GET_DIRECTORY, .. } if path.is_empty() => vec![glow::root(parameters.iter().map(|element| element.tlv(false)).collect())],
+        Item::Command { command_number: glow::SUBSCRIBE, .. } => vec![glow::streams(&entries)],
+        _ => Vec::new(),
+    })
+}
+
+/// Checks integer, real, zero and octet stream entries, the last one shared by three parameters (issue #4).
+#[test]
+fn stream_entries_set_the_values_of_their_parameters() {
+    let floats = [-6.0f32, -12.5, 3.0];
+    let cases: [(i64, i64, Vec<u8>); 3] = [
+        (21, 4, floats.iter().flat_map(|value| value.to_le_bytes()).collect()),
+        (10, 2, [-6i16, -12, 3].iter().flat_map(|value| value.to_be_bytes()).collect()),
+        (23, 8, floats.iter().flat_map(|value| (*value as f64).to_le_bytes()).collect()),
+    ];
+    for (format, size, octets) in cases {
+        let mut parameters = vec![streamed(&[1], 1, None), streamed(&[2], 2, None), streamed(&[3], 3, None)];
+        parameters.extend((0..3).map(|position| streamed(&[4 + position as u32], 7, Some((format, position * size)))));
+        parameters[2].value = Some(Value::Integer(99));
+        let mut entries = vec![(1, Value::Integer(-640)), (2, Value::Real(0.5)), (3, Value::Integer(0)), (7, Value::Octets(octets))];
+        // Entries of other streams too, so that the collection takes several S101 packets.
+        entries.extend((100..400).map(|identifier| (identifier, Value::Integer(identifier))));
+        assert!(crate::s101::ember_frames(&glow::streams(&entries)).len() > 1);
+        let (address, _) = streaming(parameters, entries);
+        let mut consumer = ConsumerConnection::open(&address, Duration::from_secs(2)).unwrap();
+        consumer.get_directory(&[]).unwrap();
+        until(&mut consumer, |connection_state| connection_state.tree.contains_key(&vec![6]));
+        consumer.subscribe(&[1], true).unwrap();
+        until(&mut consumer, |connection_state| connection_state.tree[&vec![6]].value.is_some());
+        let values: Vec<Value> = (1..=6).map(|number| consumer.tree[&vec![number]].value.clone().unwrap()).collect();
+        let shared: [Value; 3] = if format == 10 { [Value::Integer(-6), Value::Integer(-12), Value::Integer(3)] } else { [Value::Real(-6.0), Value::Real(-12.5), Value::Real(3.0)] };
+        assert_eq!(values[..3], [Value::Integer(-640), Value::Real(0.5), Value::Integer(0)]);
+        assert_eq!(values[3..], shared, "format {format}");
+        assert!(consumer.decode_errors.is_empty() && consumer.decode_warnings.is_empty());
+    }
+}
+
+/// Checks that the viewer subscribes to the streams of the open nodes only, and unsubscribes when a node or the
+/// viewer closes (issue #4).
+#[test]
+fn the_viewer_subscribes_while_a_node_is_open() {
+    let _viewer_held = VIEWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, received) = scripted(true, |item| match item {
+        Item::Command { path, command_number: glow::GET_DIRECTORY, .. } if path.is_empty() => vec![glow::root(vec![Element::new(Kind::Node, vec![1], "node").tlv(false)])],
+        Item::Command { path, command_number: glow::GET_DIRECTORY, .. } if path == &[1] => vec![glow::elements(&[streamed(&[1, 1], 5, None)])],
+        Item::Command { command_number: glow::SUBSCRIBE, .. } => vec![glow::streams(&[(5, Value::Integer(-20))])],
+        _ => Vec::new(),
+    });
+    let count = |number: i64| received.lock().unwrap().iter().filter(|item| matches!(item, Item::Command { path, command_number, .. } if *command_number == number && path == &[1, 1])).count();
+    let wait = |number: i64, times: usize| {
+        let started = Instant::now();
+        while count(number) < times {
+            assert!(started.elapsed() < Duration::from_secs(5), "command {number} not sent");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let open = [vec![1]];
+    viewer_until(&address, &open, Duration::from_secs(5), |status| status["elements"].as_array().is_some_and(|elements| elements.iter().any(|element| element["value"] == -20)));
+    assert_eq!((count(glow::SUBSCRIBE), count(glow::UNSUBSCRIBE)), (1, 0));
+    // A write keeps the open nodes, and so the subscription.
+    crate::viewer::keep(&address);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!((count(glow::SUBSCRIBE), count(glow::UNSUBSCRIBE)), (1, 0));
+    // The node closes.
+    crate::viewer::want(&address, &[]);
+    wait(glow::UNSUBSCRIBE, 1);
+    // It opens again, then the viewer goes to another provider.
+    crate::viewer::want(&address, &open);
+    wait(glow::SUBSCRIBE, 2);
+    let (other, _) = scripted(true, |_| Vec::new());
+    crate::viewer::want(&other, &[]);
+    wait(glow::UNSUBSCRIBE, 2);
+}
+
+/// Checks the tester's streams check: good descriptors pass; a missing one and a value past the end fail (issue #4).
+#[test]
+fn the_tester_checks_the_stream_descriptors() {
+    let entries = vec![(7, Value::Octets(vec![0; 8]))];
+    let (address, _) = streaming(vec![streamed(&[1], 7, Some((21, 0))), streamed(&[2], 7, Some((21, 4)))], entries.clone());
+    let (grade, detail) = graded(&tester::run(&address).0, "streams");
+    assert_eq!((grade, detail.as_str()), (Grade::Pass, "2 stream parameters in 1 streams"));
+    let (address, _) = streaming(vec![streamed(&[1], 7, None), streamed(&[2], 7, Some((21, 6)))], entries);
+    let (grade, detail) = graded(&tester::run(&address).0, "streams");
+    assert_eq!(grade, Grade::Fail);
+    assert!(detail.contains("1: shares stream 7 with no stream descriptor") && detail.contains("2: 4 bytes at offset 6 of a 8 byte stream entry"), "{detail}");
+}

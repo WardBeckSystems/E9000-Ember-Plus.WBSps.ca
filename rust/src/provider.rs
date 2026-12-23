@@ -271,7 +271,8 @@ fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut B
                     None => {}
                 }
             }
-            Item::InvocationResult { .. } => {}
+            // A consumer sends no results and no streams.
+            Item::InvocationResult { .. } | Item::Stream { .. } => {}
         }
     }
     Ok(())

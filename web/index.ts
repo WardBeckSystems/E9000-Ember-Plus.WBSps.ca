@@ -347,6 +347,7 @@ export class EmberView {
       rows.push(['type', TYPES[element.type] ?? String(element.type ?? '—')], ['access', ACCESS[element.access] ?? '—']);
       if (element.minimum !== undefined || element.maximum !== undefined) rows.push(['range', `${show(element.minimum)} … ${show(element.maximum)}${element.step ? ` · step ${element.step}` : ''}`]);
       if (element.format) rows.push(['format', element.format]);
+      if (element.streamIdentifier !== undefined) rows.push(['stream', `${element.streamIdentifier}${element.streamDescriptor ? ` · format ${element.streamDescriptor.format} at byte ${element.streamDescriptor.offset}` : ''}`]);
     } else if (element.kind === 'function') {
       const argumentInputs = (element.arguments ?? []).map((argument: any) => `<input data-em-arg placeholder="${escapeHtml(argument.name)} (${TYPES[argument.type] ?? argument.type})" aria-label="${escapeHtml(argument.name)}">`).join('');
       tools = `<div class="dv-add">${argumentInputs}<div class="dv-add-row"><button type="button" class="dv-btn" data-em-act="invoke">INVOKE</button></div></div>`;

@@ -86,6 +86,17 @@ pub fn want(typed_address: &str, expand: &[Vec<u32>]) {
     opened.expand = expand.iter().cloned().collect();
 }
 
+/// Keeps `typed_address` open (with the paths that it has open) for a write.
+///
+/// Why: a write must not close the open nodes until the face's next poll.
+pub fn keep(typed_address: &str) {
+    let expand: Vec<Vec<u32>> = {
+        let opened = open();
+        if opened.address == address_of(typed_address) { opened.expand.iter().cloned().collect() } else { Vec::new() }
+    };
+    want(typed_address, &expand);
+}
+
 /// Sends a write to the viewer thread. Why: the face's set, connect and invoke. Errors: no provider open.
 pub fn ask(request: Ask) -> Result<(), String> {
     let opened = open();
@@ -113,6 +124,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
     let mut asked: BTreeSet<Vec<u32>> = BTreeSet::new();
     let mut last_keepalive = Instant::now();
     let mut pending: BTreeMap<i32, Vec<u32>> = BTreeMap::new();
+    let mut subscribed: BTreeSet<Vec<u32>> = BTreeSet::new();
     let outcome: Result<(), String> = (|| {
         consumer.get_directory(&[])?;
         asked.insert(Vec::new());
@@ -120,7 +132,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             let expand = {
                 let opened = open();
                 if !still(&opened) {
-                    return Ok(());
+                    break;
                 }
                 opened.expand.clone()
             };
@@ -154,6 +166,18 @@ fn run(address: String, receiver: Receiver<Ask>) {
                 last_keepalive = Instant::now();
                 consumer.keepalive()?;
             }
+            // Subscribe to the streams of the open nodes (the root is always open), and drop those of the closed nodes.
+            let streamed: BTreeSet<Vec<u32>> = consumer.tree.values()
+                .filter(|element| element.kind == Kind::Parameter && element.stream_identifier.is_some() && (element.path.len() == 1 || expand.contains(&element.path[..element.path.len() - 1])))
+                .map(|element| element.path.clone())
+                .collect();
+            for path in streamed.difference(&subscribed) {
+                consumer.subscribe(path, true)?;
+            }
+            for path in subscribed.difference(&streamed) {
+                consumer.subscribe(path, false)?;
+            }
+            subscribed = streamed;
             consumer.pump(Duration::from_millis(100))?;
             // After the read: what waits in the socket counts as a sign of life.
             if consumer.keepalive_overdue(KEEPALIVE_LIMIT) {
@@ -162,7 +186,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             // Copy what came, for the face.
             let mut opened = open();
             if opened.address != address {
-                return Ok(());
+                break;
             }
             opened.state = "live".into();
             opened.tree = consumer.tree.clone();
@@ -180,6 +204,11 @@ fn run(address: String, receiver: Receiver<Ask>) {
                 "keepalive_ms": consumer.keepalive_round_trip.map(|round_trip| (round_trip.as_secs_f64() * 1e4).round() / 10.0),
             });
         }
+        // The viewer closes: the provider must not go on sending streams.
+        for path in &subscribed {
+            consumer.subscribe(path, false)?;
+        }
+        Ok(())
     })();
     let mut opened = open();
     if opened.address == address {

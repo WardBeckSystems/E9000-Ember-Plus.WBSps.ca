@@ -16,6 +16,7 @@
 //!   matrices     targets and sources as counted; each connection is between a target and sources that it lists; the
 //!                base paths of the labels are in the tree
 //!   functions    their arguments and results are described
+//!   streams      a shared stream has a descriptor on each parameter; offset and size fit in the entries received
 
 use crate::connection::{address_of, ConsumerConnection};
 use crate::glow::{self, Element, Kind, Value};
@@ -31,6 +32,9 @@ pub const WALK_MAXIMUM: usize = 50_000;
 pub const WALK_TIME: Duration = Duration::from_secs(90);
 /// A directory that has no answer in this time is late. Why: a node with no children can send nothing.
 pub const ANSWER_TIME: Duration = Duration::from_secs(5);
+
+/// The time that the streams are read, after Subscribe. Why: a provider sends meters many times a second.
+const STREAM_TIME: Duration = Duration::from_secs(1);
 
 /// The result of a check. Why: the face shows pass, warn or fail for each check.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -153,6 +157,26 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
         }
     }
     let walk_milliseconds = start.elapsed().as_secs_f64() * 1e3;
+    let too_long = start.elapsed() >= WALK_TIME;
+
+    // The streams: subscribe, read what comes, unsubscribe. This changes nothing in the provider's values.
+    let streamed: Vec<Vec<u32>> = consumer.streams.values().flatten().cloned().collect();
+    if gone.is_none() && !streamed.is_empty() {
+        let mut read_streams = || -> Result<(), String> {
+            for path in &streamed {
+                consumer.subscribe(path, true)?;
+            }
+            let subscribed_at = Instant::now();
+            while subscribed_at.elapsed() < STREAM_TIME {
+                consumer.pump(Duration::from_millis(50))?;
+            }
+            for path in &streamed {
+                consumer.subscribe(path, false)?;
+            }
+            Ok(())
+        };
+        gone = read_streams().err();
+    }
     let root_ok = consumer.answered.get(&Vec::new()).filter(|took| **took < ANSWER_TIME);
     out.push(match (root_ok, consumer.tree.keys().any(|path| path.len() == 1)) {
         (Some(took), true) => check("root", Grade::Pass, format!("{} top-level elements in {:.1} ms", consumer.tree.keys().filter(|path| path.len() == 1).count(), took.as_secs_f64() * 1e3)),
@@ -177,7 +201,7 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     }
     let grade = if gone.is_some() {
         Grade::Fail
-    } else if consumer.tree.len() >= WALK_MAXIMUM || start.elapsed() >= WALK_TIME {
+    } else if consumer.tree.len() >= WALK_MAXIMUM || too_long {
         walk += " (stopped: too big)";
         Grade::Warn
     } else if !late.is_empty() {
@@ -191,6 +215,7 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     }
     out.push(check("walk", grade, walk));
     out.extend(check_tree(&consumer.tree));
+    out.push(check_streams(&consumer.tree, &consumer.stream_lengths));
     (out, consumer.tree)
 }
 
@@ -314,6 +339,41 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     }
     out.push(check("functions", of(&problems, true), summary(&problems, format!("{} functions, each described", functions.len()))));
     out
+}
+
+/// Gives the check of the stream parameters. `lengths`: the shortest octet entry received of each stream identifier.
+///
+/// Why: a consumer cannot read a shared stream without good descriptors.
+fn check_streams(tree: &BTreeMap<Vec<u32>, Element>, lengths: &BTreeMap<i64, usize>) -> Check {
+    let mut streams: BTreeMap<i64, Vec<&Element>> = BTreeMap::new();
+    for element in tree.values().filter(|element| element.kind == Kind::Parameter) {
+        if let Some(identifier) = element.stream_identifier {
+            streams.entry(identifier).or_default().push(element);
+        }
+    }
+    let mut problems = Vec::new();
+    for (identifier, parameters) in &streams {
+        for element in parameters {
+            let at = dotted(&element.path);
+            let Some((format, offset)) = element.stream_descriptor else {
+                if parameters.len() > 1 {
+                    problems.push(format!("{at}: shares stream {identifier} with no stream descriptor"));
+                }
+                continue;
+            };
+            match glow::stream_size(format) {
+                None => problems.push(format!("{at}: stream format {format} is not known")),
+                Some(_) if offset < 0 => problems.push(format!("{at}: stream offset {offset}")),
+                Some(size) => {
+                    if let Some(length) = lengths.get(identifier).filter(|length| (offset as u64).saturating_add(size as u64) > **length as u64) {
+                        problems.push(format!("{at}: {size} bytes at offset {offset} of a {length} byte stream entry"));
+                    }
+                }
+            }
+        }
+    }
+    let parameter_count: usize = streams.values().map(Vec::len).sum();
+    check("streams", of(&problems, false), summary(&problems, format!("{parameter_count} stream parameters in {} streams", streams.len())))
 }
 
 // ---- the last test, for the face ----
