@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 const KEEP_OPEN: Duration = Duration::from_secs(20);
 /// The period of the keep-alive requests. Why: the provider must not close a quiet viewer.
 const KEEPALIVE: Duration = Duration::from_secs(5);
+/// The time that a provider has to show a sign of life after a keep-alive request. Why: the Ember+ specification recommends about 5 seconds.
+const KEEPALIVE_LIMIT: Duration = Duration::from_secs(5);
 /// The largest number of elements in one status. Why: a big tree must not make a too big reply.
 const SHOW_MAXIMUM: usize = 3000;
 
@@ -153,6 +155,10 @@ fn run(address: String, receiver: Receiver<Ask>) {
                 consumer.keepalive()?;
             }
             consumer.pump(Duration::from_millis(100))?;
+            // After the read: what waits in the socket counts as a sign of life.
+            if consumer.keepalive_overdue(KEEPALIVE_LIMIT) {
+                return Err("the provider stopped answering keep-alives".into());
+            }
             // Copy what came, for the face.
             let mut opened = open();
             if opened.address != address {

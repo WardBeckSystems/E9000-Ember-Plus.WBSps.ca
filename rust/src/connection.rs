@@ -12,6 +12,9 @@ use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::{Duration, Instant};
 
+/// The longest time that one write can make no progress. Why: a provider that stops reading must give an error, not a blocked thread.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// A consumer connection and what it learned. Why: the viewer and the tester need the tree and the counts.
 pub struct ConsumerConnection {
     stream: TcpStream,
@@ -24,6 +27,8 @@ pub struct ConsumerConnection {
     /// The invocation results: id → (success, result).
     pub results: BTreeMap<i32, (bool, Vec<Value>)>,
     pub keepalive_sent: Option<Instant>,
+    /// The first keep-alive request sent since the provider was last heard.
+    unanswered_since: Option<Instant>,
     pub keepalive_round_trip: Option<Duration>,
     pub messages: u64,
     pub decode_errors: Vec<String>,
@@ -50,24 +55,46 @@ impl ConsumerConnection {
         let socket_address = address.to_socket_addrs().map_err(|error| format!("{address}: {error}"))?.next().ok_or(format!("{address}: no address"))?;
         let stream = TcpStream::connect_timeout(&socket_address, timeout).map_err(|error| format!("{address}: {error}"))?;
         stream.set_nodelay(true).ok();
+        stream.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(|error| format!("{address}: {error}"))?;
         Ok(ConsumerConnection {
             stream, decoder: Decoder::default(), tree: BTreeMap::new(), asked: BTreeMap::new(), answered: BTreeMap::new(), results: BTreeMap::new(),
-            keepalive_sent: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
+            keepalive_sent: None, unanswered_since: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
         })
     }
 
     /// Sends a Glow payload in S101 frames. Why: each command and write goes out so.
     fn send(&mut self, payload: &[u8]) -> Result<(), String> {
         for frame in s101::ember_frames(payload) {
-            self.stream.write_all(&frame).map_err(|error| error.to_string())?;
+            self.write(&frame)?;
         }
         Ok(())
     }
 
+    /// Writes bytes to the provider. Why: each write has the same time limit and error.
+    ///
+    /// Errors: the connection is lost, or the provider took no data for `WRITE_TIMEOUT`. A frame can then be cut, so the
+    /// connection must be dropped.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.stream.write_all(bytes).map_err(|error| match error.kind() {
+            std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => "the provider stopped taking data".to_string(),
+            _ => error.to_string(),
+        })
+    }
+
     /// Sends a keep-alive request and notes the time. Why: the keep-alive time shows that the provider is alive.
     pub fn keepalive(&mut self) -> Result<(), String> {
-        self.keepalive_sent = Some(Instant::now());
-        self.stream.write_all(&s101::keepalive_request()).map_err(|error| error.to_string())
+        let now = Instant::now();
+        self.keepalive_sent = Some(now);
+        self.unanswered_since.get_or_insert(now);
+        self.write(&s101::keepalive_request())
+    }
+
+    /// True when a keep-alive request is out and nothing at all came from the provider for `limit` since.
+    ///
+    /// Why: a provider that lost power sends no end of connection. Any byte is a sign of life, so a provider that is busy
+    /// sending a big tree is not cut off.
+    pub fn keepalive_overdue(&self, limit: Duration) -> bool {
+        self.unanswered_since.is_some_and(|since| since.elapsed() > limit)
     }
 
     /// Sends GetDirectory on `path` (the root when empty). Why: the walk asks each node for its children.
@@ -116,12 +143,13 @@ impl ConsumerConnection {
             Err(error) => return Err(error.to_string()),
         };
         self.bytes_in += byte_count as u64;
+        self.unanswered_since = None;
         let mut got = Vec::new();
         for message in self.decoder.push(&buffer[..byte_count]) {
             match message {
                 Message::Oversized => return Err(format!("a message over {} bytes: closed", s101::MAXIMUM_MESSAGE)),
                 Message::KeepaliveRequest => {
-                    self.stream.write_all(&s101::keepalive_response()).map_err(|error| error.to_string())?;
+                    self.write(&s101::keepalive_response())?;
                 }
                 Message::KeepaliveResponse => {
                     if let Some(sent_at) = self.keepalive_sent.take() {

@@ -26,6 +26,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 - Glow: each element kind and command, nested and qualified, round trip; an unknown element, a bad number or a newer
   root content drops only itself (a warning); templates are read.
 - A recorded root reply of another provider.
+- A dead provider: the viewer ends with an error when keep-alives get no answer; a write to a provider that never
+  reads ends in an error.
 - The WBS Ember tree: the IS-12 devices by oid, the router matrix, the IS-05 receivers, and the unsaid name in no
   byte.
 - Writes: refused with CONTROL off; parameters, enums, crosspoints and functions with CONTROL on.

@@ -294,3 +294,81 @@ fn the_tester_warns_for_an_unknown_element() {
     assert_eq!(grade, Grade::Warn, "{detail}");
     assert!(detail.contains("application tag 99"), "{detail}");
 }
+
+/// Held by the tests that use the viewer. Why: the process has one viewer.
+static VIEWER: Mutex<()> = Mutex::new(());
+
+/// Asks the viewer for `address` as the face does each poll, until `what` is true of its status. Gives the status.
+///
+/// Why: the viewer runs in its own thread, and it stays open while it is asked for.
+fn viewer_until(address: &str, expand: &[Vec<u32>], limit: Duration, what: impl Fn(&serde_json::Value) -> bool) -> serde_json::Value {
+    let started = Instant::now();
+    loop {
+        crate::viewer::want(address, expand);
+        let status = crate::viewer::status(Some(address));
+        if what(&status) {
+            return status;
+        }
+        assert!(started.elapsed() < limit, "timed out: {status}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Checks that the viewer ends with an error when a provider goes silent with its connection open (issue #3).
+#[test]
+fn the_viewer_notices_a_provider_that_stops_answering() {
+    let _viewer_held = VIEWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, _) = scripted(false, |item| match directory_asked(item) {
+        Some([]) => vec![glow::root(vec![Element::new(Kind::Node, vec![1], "node").tlv(false)])],
+        _ => Vec::new(),
+    });
+    viewer_until(&address, &[], Duration::from_secs(5), |status| status["state"] == "live");
+    let silent_from = Instant::now();
+    // The limit (5 s) after the first keep-alive (at 5 s). The status is read with no new ask: an ask opens the provider again.
+    let status = loop {
+        let status = crate::viewer::status(Some(&address));
+        if status["state"] == "error" {
+            break status;
+        }
+        assert!(silent_from.elapsed() < Duration::from_secs(14), "timed out: {status}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(status["error"], "the provider stopped answering keep-alives");
+    assert!(silent_from.elapsed() > Duration::from_secs(5), "not before the limit");
+}
+
+/// Checks that a provider that sends bytes is not overdue, and a silent one is (issue #3).
+#[test]
+fn any_byte_from_the_provider_is_a_sign_of_life() {
+    let (address, _) = scripted(true, |_| Vec::new());
+    let mut consumer = ConsumerConnection::open(&address, Duration::from_secs(2)).unwrap();
+    let limit = Duration::from_millis(200);
+    assert!(!consumer.keepalive_overdue(limit));
+    consumer.keepalive().unwrap();
+    until(&mut consumer, |connection_state| connection_state.keepalive_round_trip.is_some());
+    std::thread::sleep(limit * 2);
+    assert!(!consumer.keepalive_overdue(limit), "answered");
+    let (address, _) = scripted(false, |_| Vec::new());
+    let mut consumer = ConsumerConnection::open(&address, Duration::from_secs(2)).unwrap();
+    consumer.keepalive().unwrap();
+    std::thread::sleep(limit * 2);
+    // A later request does not start the time again.
+    consumer.keepalive().unwrap();
+    assert!(consumer.keepalive_overdue(limit));
+}
+
+/// Checks that a write to a provider that never reads ends in an error and does not hang (issue #3).
+#[test]
+fn a_write_to_a_provider_that_never_reads_ends_in_an_error() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut consumer = ConsumerConnection::open(&listener.local_addr().unwrap().to_string(), Duration::from_secs(2)).unwrap();
+    let _accepted = listener.accept().unwrap();
+    let (done, outcome) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let value = Value::Octets(vec![0; 1 << 20]);
+        let error = (0..200).find_map(|_| consumer.set(&[1], value.clone()).err());
+        done.send(error).ok();
+    });
+    let error = outcome.recv_timeout(Duration::from_secs(60)).expect("the write hung");
+    assert_eq!(error.as_deref(), Some("the provider stopped taking data"));
+}
