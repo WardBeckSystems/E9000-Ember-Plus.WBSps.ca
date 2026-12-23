@@ -162,8 +162,8 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
 
     out.push(check(
         "framing",
-        if consumer.decoder.checksum_errors + consumer.decoder.bad_frames > 0 { Grade::Fail } else { Grade::Pass },
-        format!("{} frames, {} CRC errors, {} broken, {} multi-packet messages", consumer.decoder.frames, consumer.decoder.checksum_errors, consumer.decoder.bad_frames, consumer.decoder.multi_packet),
+        if consumer.decoder.checksum_errors + consumer.decoder.bad_frames + consumer.decoder.oversized_messages > 0 { Grade::Fail } else { Grade::Pass },
+        format!("{} frames, {} CRC errors, {} broken, {} too long, {} multi-packet messages", consumer.decoder.frames, consumer.decoder.checksum_errors, consumer.decoder.bad_frames, consumer.decoder.oversized_messages, consumer.decoder.multi_packet),
     ));
     out.push(check("decode", of(&consumer.decode_errors, false), summary(&consumer.decode_errors, format!("{} messages, all Glow", consumer.messages))));
 

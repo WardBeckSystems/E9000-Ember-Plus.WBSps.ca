@@ -143,6 +143,7 @@ fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receive
                     match message {
                         Message::KeepaliveRequest => stream.write_all(&s101::keepalive_response()).map_err(|error| error.to_string())?,
                         Message::KeepaliveResponse => {}
+                        Message::Oversized => return Err(format!("a message over {} bytes: closed", s101::MAXIMUM_MESSAGE)),
                         Message::Ember(payload) => {
                             *requests.lock().unwrap() += 1;
                             last_request = Instant::now();

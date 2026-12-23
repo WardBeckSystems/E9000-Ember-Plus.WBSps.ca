@@ -32,6 +32,8 @@ pub const FLAG_EMPTY: u8 = 0x20;
 pub const DTD_GLOW: u8 = 0x01;
 /// Glow DTD 2.50 (minor, major), as the application bytes give it. Why: a consumer checks the DTD version.
 pub const GLOW_VERSION: [u8; 2] = [0x32, 0x02];
+/// The largest number of payload bytes of one message (its packets joined). Why: a peer that never sends a last packet must not fill the memory.
+pub const MAXIMUM_MESSAGE: usize = 16 << 20;
 /// The payload bytes in one packet. Why: a long payload goes in several packets.
 pub const PACKET: usize = 1024;
 
@@ -107,6 +109,8 @@ pub enum Message {
     Ember(Vec<u8>),
     KeepaliveRequest,
     KeepaliveResponse,
+    /// A message passed `MAXIMUM_MESSAGE` and was dropped. The reader must close the connection.
+    Oversized,
 }
 
 /// Turns a byte stream into messages, and counts the errors in it.
@@ -118,7 +122,10 @@ pub struct Decoder {
     inside: bool,
     escape: bool,
     pending: Vec<u8>,
+    /// True from a first packet to its last packet.
+    in_message: bool,
     pub frames: u64,
+    pub oversized_messages: u64,
     pub checksum_errors: u64,
     pub bad_frames: u64,
     pub multi_packet: u64,
@@ -183,16 +190,33 @@ impl Decoder {
                 let data = body.get(7 + application_length..)?;
                 if flags & FLAG_FIRST != 0 {
                     self.pending.clear();
+                    self.in_message = true;
+                } else if !self.in_message {
+                    // The rest of a message whose start did not come (or was dropped).
+                    self.bad_frames += 1;
+                    return None;
                 }
-                self.pending.extend_from_slice(data);
-                if flags & FLAG_LAST != 0 {
-                    if flags & FLAG_FIRST == 0 {
-                        self.multi_packet += 1;
+                // An empty packet has no payload.
+                if flags & FLAG_EMPTY == 0 {
+                    if self.pending.len() + data.len() > MAXIMUM_MESSAGE {
+                        self.pending = Vec::new();
+                        self.in_message = false;
+                        self.oversized_messages += 1;
+                        return Some(Message::Oversized);
                     }
-                    Some(Message::Ember(std::mem::take(&mut self.pending)))
-                } else {
-                    None
+                    self.pending.extend_from_slice(data);
                 }
+                if flags & FLAG_LAST == 0 {
+                    return None;
+                }
+                self.in_message = false;
+                if self.pending.is_empty() {
+                    return None;
+                }
+                if flags & FLAG_FIRST == 0 {
+                    self.multi_packet += 1;
+                }
+                Some(Message::Ember(std::mem::take(&mut self.pending)))
             }
             _ => {
                 self.bad_frames += 1;
@@ -230,5 +254,52 @@ mod tests {
         bad[3] ^= 1;
         assert!(decoder.push(&bad).is_empty());
         assert_eq!(decoder.checksum_errors, 1);
+    }
+
+    /// Gives one EmBER packet with `flags` and `data`. Why: the tests need packets that `ember_frames` does not make.
+    fn packet(flags: u8, data: &[u8]) -> Vec<u8> {
+        let mut body = vec![0, MESSAGE_EMBER, COMMAND_EMBER, 1, flags, DTD_GLOW, GLOW_VERSION.len() as u8];
+        body.extend_from_slice(&GLOW_VERSION);
+        body.extend_from_slice(data);
+        frame(&body)
+    }
+
+    /// Checks that a message with no last packet is dropped at the limit, and counted (issue #1).
+    #[test]
+    fn an_unending_message_is_dropped_at_the_limit() {
+        let mut decoder = Decoder::default();
+        let middle = packet(0, &vec![0x55; 1 << 19]);
+        assert!(decoder.push(&packet(FLAG_FIRST, &[0x55])).is_empty());
+        let mut got = Vec::new();
+        for _ in 0..((2 * MAXIMUM_MESSAGE) >> 19) {
+            got.extend(decoder.push(&middle));
+            assert!(decoder.pending.len() <= MAXIMUM_MESSAGE);
+        }
+        assert_eq!(got, vec![Message::Oversized]);
+        assert_eq!(decoder.oversized_messages, 1);
+        assert!(decoder.pending.is_empty() && decoder.pending.capacity() == 0);
+    }
+
+    /// Checks that packets with no first packet before them give no message (issue #1).
+    #[test]
+    fn a_packet_without_a_first_packet_is_dropped() {
+        let mut decoder = Decoder::default();
+        assert!(decoder.push(&packet(0, &[1, 2])).is_empty());
+        assert!(decoder.push(&packet(FLAG_LAST, &[3])).is_empty());
+        assert_eq!(decoder.bad_frames, 2);
+        // After a whole message, a stray last packet is dropped too.
+        assert_eq!(decoder.push(&packet(FLAG_FIRST | FLAG_LAST, &[4])), vec![Message::Ember(vec![4])]);
+        assert!(decoder.push(&packet(FLAG_LAST, &[5])).is_empty());
+    }
+
+    /// Checks the empty flag: no data, and no message from an empty single packet (issue #1).
+    #[test]
+    fn an_empty_packet_gives_no_message() {
+        let mut decoder = Decoder::default();
+        assert!(decoder.push(&packet(FLAG_FIRST | FLAG_LAST | FLAG_EMPTY, &[])).is_empty());
+        assert_eq!((decoder.bad_frames, decoder.multi_packet), (0, 0));
+        // An empty last packet ends a message without adding to it.
+        assert!(decoder.push(&packet(FLAG_FIRST, &[7])).is_empty());
+        assert_eq!(decoder.push(&packet(FLAG_LAST | FLAG_EMPTY, &[9])), vec![Message::Ember(vec![7])]);
     }
 }

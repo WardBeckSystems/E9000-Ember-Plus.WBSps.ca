@@ -21,7 +21,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 
 - The example of "Build with it" in the README.
 - BER: integers, reals (all forms), relative OIDs, definite and indefinite lengths, high tag numbers.
-- S101: the escape, the CRC, multi-packet messages, keep-alives.
+- S101: the escape, the CRC, multi-packet messages, keep-alives; a message over 16 MiB is dropped and the connection
+  closed; packets with no first packet are dropped; an empty packet gives no message.
 - Glow: each element kind and command, nested and qualified, round trip.
 - A recorded root reply of another provider.
 - The WBS Ember tree: the IS-12 devices by oid, the router matrix, the IS-05 receivers, and the unsaid name in no

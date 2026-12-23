@@ -117,6 +117,7 @@ impl ConsumerConnection {
         let mut got = Vec::new();
         for message in self.decoder.push(&buffer[..byte_count]) {
             match message {
+                Message::Oversized => return Err(format!("a message over {} bytes: closed", s101::MAXIMUM_MESSAGE)),
                 Message::KeepaliveRequest => {
                     self.stream.write_all(&s101::keepalive_response()).map_err(|error| error.to_string())?;
                 }

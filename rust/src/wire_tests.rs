@@ -194,3 +194,27 @@ fn a_live_tree() {
     assert!(!lower.contains(&["c", "b", "c"].concat()), "the unsaid word is in the tree");
     eprintln!("{} elements, {} bytes of fields: clean", tree.len(), lower.len());
 }
+
+/// Checks that the provider closes a consumer that sends a message with no end (issue #1).
+#[test]
+fn the_provider_closes_a_consumer_that_never_ends_a_message() {
+    use std::io::{Read, Write};
+    let (address, _) = serve(false);
+    let mut stream = std::net::TcpStream::connect(&address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut body = vec![0, crate::s101::MESSAGE_EMBER, crate::s101::COMMAND_EMBER, 1, crate::s101::FLAG_FIRST, crate::s101::DTD_GLOW, 0];
+    body.resize(body.len() + (1 << 19), 0x55);
+    let first = crate::s101::frame(&body);
+    body[4] = 0;
+    let middle = crate::s101::frame(&body);
+    stream.write_all(&first).unwrap();
+    // The write fails when the provider has closed.
+    for _ in 0..((2 * crate::s101::MAXIMUM_MESSAGE) >> 19) {
+        if stream.write_all(&middle).is_err() {
+            break;
+        }
+    }
+    // Writes of other tests can come first; the end of the stream (or a reset) comes when the provider closes.
+    let outcome = stream.read_to_end(&mut Vec::new());
+    assert!(outcome.is_ok() || outcome.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset), "closed, not timed out: {outcome:?}");
+}
