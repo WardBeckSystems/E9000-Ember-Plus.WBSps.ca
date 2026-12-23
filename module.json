@@ -13,7 +13,7 @@
       "io": { "in": "data", "out": "data" },
       "guide": [
         "PUSH ADVERTISE until it lights: controllers see it.",
-        "WATCH CONTROL lit (on by default): others may set values. PUSH it for read only.",
+        "WATCH CONTROL lit: others may set values.",
         "TYPE a provider address in the box.",
         "PUSH ADD to open it.",
         "WATCH the port. The count shows who reads."
