@@ -491,3 +491,51 @@ fn the_tester_checks_defaults_and_factors() {
     assert_eq!(grade, Grade::Fail);
     assert!(detail.starts_with("3: ") && detail.contains("a factor of 0") && detail.contains("a default out of range"), "{detail}");
 }
+
+/// Gives the node at `path`, online or not. Why: the offline tests need both.
+fn node(path: &[u32], online: bool) -> Element {
+    let mut element = Element::new(Kind::Node, path.to_vec(), &format!("slot {}", path.last().unwrap()));
+    element.is_online = Some(online);
+    element
+}
+
+/// Checks that the tester does not ask an offline node, passes the walk, and tells of it (issue #6).
+#[test]
+fn the_tester_does_not_walk_offline_nodes() {
+    let (address, received) = scripted(true, |item| match directory_asked(item) {
+        Some([]) => vec![glow::root(vec![node(&[1], true).tlv(false), node(&[2], false).tlv(false)])],
+        Some([1]) => vec![glow::elements(&[Element::new(Kind::Parameter, vec![1, 1], "gain")])],
+        // The offline node never answers.
+        _ => Vec::new(),
+    });
+    let started = Instant::now();
+    let (checks, _) = tester::run(&address);
+    let (grade, detail) = graded(&checks, "walk");
+    assert_eq!(grade, Grade::Pass, "{detail}");
+    assert!(detail.contains("1 offline node not walked"), "{detail}");
+    assert!(started.elapsed() < tester::ANSWER_TIME);
+    assert!(!received.lock().unwrap().iter().any(|item| directory_asked(item) == Some(&[2])));
+}
+
+/// Checks that a node that comes online is walked, with what is below it (issue #6).
+#[test]
+fn a_node_that_comes_online_is_walked() {
+    let (address, _) = scripted(true, |item| match directory_asked(item) {
+        Some([]) => vec![glow::root(vec![node(&[1], true).tlv(false), node(&[2], false).tlv(false)])],
+        // While node 1 is read, node 2 comes online.
+        Some([1]) => vec![glow::elements(&[node(&[2], true)]), glow::elements(&[Element::new(Kind::Parameter, vec![1, 1], "gain")])],
+        Some([2]) => vec![glow::elements(&[Element::new(Kind::Parameter, vec![2, 1], "gain")])],
+        _ => Vec::new(),
+    });
+    let (checks, tree) = tester::run(&address);
+    assert!(tree.contains_key(&vec![2, 1]));
+    let (grade, detail) = graded(&checks, "walk");
+    assert!(grade == Grade::Pass && !detail.contains("offline"), "{detail}");
+    // A node asked while online that goes offline and comes back counts as not walked.
+    let (address, _) = scripted(true, |_| vec![glow::elements(&[node(&[1], false)]), glow::elements(&[node(&[1], true)])]);
+    let mut changing = ConsumerConnection::open(&address, Duration::from_secs(2)).unwrap();
+    changing.asked.insert(vec![1], Instant::now());
+    changing.get_directory(&[]).unwrap();
+    until(&mut changing, |connection_state| connection_state.messages >= 2);
+    assert_eq!(changing.unwalked(), [vec![1]]);
+}

@@ -10,7 +10,7 @@
 //!   root         GetDirectory on the root answered, as Glow
 //!   framing      the CRC (Cyclic Redundancy Check) of each S101 frame is good, no frame is broken, multi-packet messages are joined
 //!   decode       each message decodes as Glow
-//!   walk         the GetDirectory of each node (and matrix) is answered; the slowest answer
+//!   walk         the GetDirectory of each node (and matrix) that is online is answered; the slowest answer
 //!   numbers      the paths are unique; each element has an identifier; the identifiers are unique among siblings
 //!   parameters   a value and a default of its declared type; the value of an enum is one of its entries; minimum ≤ value
 //!                and default ≤ maximum; a factor is not 0
@@ -133,8 +133,11 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
         let waiting: Vec<Vec<u32>> = consumer.asked.keys().filter(|path| !consumer.answered.contains_key(*path)).cloned().collect();
         let stuck: Vec<Vec<u32>> = waiting.iter().filter(|path| consumer.asked[*path].elapsed() > ANSWER_TIME).cloned().collect();
         for path in &stuck {
-            // A node with no children can send nothing: take it as answered, and note it.
-            late.push(if path.is_empty() { "root".into() } else { dotted(path) });
+            // A node with no children can send nothing: take it as answered, and note it. A node that went offline need
+            // not answer.
+            if !consumer.offline(path) {
+                late.push(if path.is_empty() { "root".into() } else { dotted(path) });
+            }
             consumer.answered.insert(path.clone(), ANSWER_TIME);
         }
         if waiting.len() == stuck.len() && consumer.unwalked().is_empty() {
@@ -199,6 +202,10 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     let mut walk = format!("{} elements, {nodes} nodes, in {walk_milliseconds:.0} ms", consumer.tree.len());
     if let Some((path, took)) = slowest {
         walk += &format!("; slowest {} ms at {}", (took.as_secs_f64() * 1e3).round(), if path.is_empty() { "root".into() } else { dotted(path) });
+    }
+    let offline_count = consumer.tree.values().filter(|element| matches!(element.kind, Kind::Node | Kind::Matrix) && !consumer.asked.contains_key(&element.path) && consumer.offline(&element.path)).count();
+    if offline_count > 0 {
+        walk += &format!("; {offline_count} offline node{} not walked", if offline_count == 1 { "" } else { "s" });
     }
     let grade = if gone.is_some() {
         Grade::Fail

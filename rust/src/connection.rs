@@ -216,6 +216,11 @@ impl ConsumerConnection {
             self.tree.insert(element.path.clone(), element);
             return;
         };
+        // A node that comes online was not walked: what was asked while it was offline does not count.
+        if old.is_online == Some(false) && element.is_online == Some(true) {
+            self.asked.remove(&element.path);
+            self.answered.remove(&element.path);
+        }
         macro_rules! over {
             ($($field:ident),*) => { $( if element.$field.is_some() { old.$field = element.$field.clone(); } )* };
         }
@@ -261,8 +266,14 @@ impl ConsumerConnection {
         }
     }
 
-    /// Gives the nodes (and matrices) known whose directory was not asked. Why: the tester walks the whole tree.
+    /// Gives the nodes (and matrices) known whose directory was not asked, apart from the offline ones. Why: the tester
+    /// walks the whole tree; an offline node need not answer.
     pub fn unwalked(&self) -> Vec<Vec<u32>> {
-        self.tree.values().filter(|element| matches!(element.kind, Kind::Node | Kind::Matrix) && !self.asked.contains_key(&element.path)).map(|element| element.path.clone()).collect()
+        self.tree.values().filter(|element| matches!(element.kind, Kind::Node | Kind::Matrix) && !self.asked.contains_key(&element.path) && !self.offline(&element.path)).map(|element| element.path.clone()).collect()
+    }
+
+    /// True when the element at `path`, or a node above it, is offline. Why: all below an offline node is offline.
+    pub fn offline(&self, path: &[u32]) -> bool {
+        (1..=path.len()).any(|depth| self.tree.get(&path[..depth]).is_some_and(|element| element.is_online == Some(false)))
     }
 }
