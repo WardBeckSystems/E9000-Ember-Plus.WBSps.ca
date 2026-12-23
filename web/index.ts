@@ -208,11 +208,12 @@ export class EmberView {
     const element = this.at(this.pick);
     if (!element) return;
     let value: unknown = raw;
-    if (element.type === 4) value = /^(1|true|on|yes)$/i.test(raw.trim());
-    else if (element.type === 1 || element.type === 2 || element.type === 6) value = raw.trim() === '' ? null : Number(raw);
+    // Text that is not a number goes as it is typed: the Tap refuses it, and the value stays.
+    const number = raw.trim() === '' ? NaN : Number(raw);
+    if (Number.isFinite(number) && (element.type === 1 || element.type === 2 || element.type === 6)) value = number;
     // The user types the value shown; the parameter takes it times its factor.
     const factor = this.factorOf(element);
-    if (factor !== 1 && raw.trim() !== '' && Number.isFinite(Number(raw))) value = element.type === 2 ? Number(raw) * factor : Math.round(Number(raw) * factor);
+    if (factor !== 1 && Number.isFinite(number)) value = element.type === 2 ? number * factor : Math.round(number * factor);
     this.post({ set: { addr: this.address, path: this.pick, value } }).then((reply) => { if (!reply?.error) this.say('sent'); });
     this.editing = false;
   }
@@ -252,7 +253,7 @@ export class EmberView {
     const focused = document.activeElement;
     if (focused && this.host.contains(focused) && /^(SELECT|INPUT|TEXTAREA)$/.test(focused.tagName)) return;
     const transmit = reply.transmit ?? {}, receive = reply.receive ?? {}, open = receive.open, test = reply.test;
-    const key = JSON.stringify([transmit, receive.providers, this.address, [...this.expand], this.pick, this.editing, open?.state, open?.error, open?.elements, open?.results?.length, test]);
+    const key = JSON.stringify([transmit, receive.providers, this.address, [...this.expand], this.pick, this.editing, open?.state, open?.error, open?.elements, open?.results?.length, open?.results?.at(-1)?.t, test]);
     if (key === this.key) return;
     this.key = key;
 
@@ -366,6 +367,8 @@ export class EmberView {
       if (element.factor !== undefined) rows.push(['factor', String(element.factor)]);
       if (element.formula) rows.push(['formula', element.formula.split('\n').join(' · ')]);
       if (element.format) rows.push(['format', element.format]);
+      const refused = (this.reply?.receive?.open?.results ?? []).filter((result: any) => result.id === null && result.path === dot(element.path)).at(-1);
+      if (refused) rows.push(['refused', refused.result.map(show).join(', ')]);
       if (element.streamIdentifier !== undefined) rows.push(['stream', `${element.streamIdentifier}${element.streamDescriptor ? ` · format ${element.streamDescriptor.format} at byte ${element.streamDescriptor.offset}` : ''}`]);
     } else if (element.kind === 'function') {
       const argumentInputs = (element.arguments ?? []).map((argument: any) => `<input data-em-arg placeholder="${escapeHtml(argument.name)} (${TYPES[argument.type] ?? argument.type})" aria-label="${escapeHtml(argument.name)}">`).join('');

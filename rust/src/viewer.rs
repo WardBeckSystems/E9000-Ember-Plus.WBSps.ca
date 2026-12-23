@@ -7,7 +7,7 @@
 //! `want`, `ask`, `status`, `facts` and `parse_path`.
 
 use crate::connection::{address_of, ConsumerConnection};
-use crate::glow::{Element, Kind, Value};
+use crate::glow::{self, Element, Kind, Value};
 use crate::provider::dotted;
 use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,6 +53,62 @@ struct Open {
 fn open() -> MutexGuard<'static, Open> {
     static OPEN: OnceLock<Mutex<Open>> = OnceLock::new();
     OPEN.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Keeps a result of a write for the face (the last 20). Why: invocation results and refusals are listed together.
+fn push_result(results: &mut Vec<JsonValue>, result: JsonValue) {
+    results.push(result);
+    let result_count = results.len();
+    if result_count > 20 {
+        results.drain(..result_count - 20);
+    }
+}
+
+/// Tells the face that a write to `path` was not sent, and why. Why: a typing error refuses that one write only.
+fn refuse(address: &str, path: &[u32], reason: String) {
+    crate::event(format!("viewer {address}: {} not sent: {reason}", dotted(path)));
+    let mut opened = open();
+    if opened.address == address {
+        push_result(&mut opened.results, json!({"id": null, "path": dotted(path), "success": false, "result": [reason], "t": wbs_common::now_f64()}));
+    }
+}
+
+/// Gives the value to set on a parameter, or why it is not one. Why: a value of the wrong type is not sent.
+fn value_for(element: Option<&Element>, requested: JsonValue) -> Result<Value, String> {
+    let enum_names: &[(String, i64)] = element.map_or(&[], |element| &element.enum_map);
+    // The face can give an enum by its name.
+    let resolved = match &requested {
+        JsonValue::String(name) => enum_names.iter().find(|(entry_name, _)| entry_name == name).map(|(_, number)| json!(number)).unwrap_or(requested),
+        _ => requested,
+    };
+    // A provider can leave out the type: then an enumeration, or the type of the value, tells it.
+    let parameter_type = element.and_then(|element| {
+        element.parameter_type.or_else(|| {
+            if !element.enum_map.is_empty() || element.enumeration.is_some() {
+                return Some(glow::TYPE_ENUM);
+            }
+            element.value.as_ref().map(Value::type_of).filter(|value_type| *value_type != 0)
+        })
+    });
+    Value::from_json(&resolved, parameter_type).ok_or_else(|| format!("not a value of type {}", parameter_type.map_or("that can be sent", glow::type_name)))
+}
+
+/// Gives the values to invoke a function with, or why they are not its arguments. Why: the arguments are all sent in
+/// their places, or none is.
+fn arguments_for(element: Option<&Element>, arguments: &[JsonValue]) -> Result<Vec<Value>, String> {
+    // A function that declares no arguments takes none. A path not walked has no declaration to check.
+    let declared = element.filter(|element| element.kind == Kind::Function).map(|element| element.arguments.clone().unwrap_or_default());
+    if let Some(declared) = declared.as_ref().filter(|declared| declared.len() != arguments.len()) {
+        return Err(format!("the function takes {} arguments, {} given", declared.len(), arguments.len()));
+    }
+    arguments
+        .iter()
+        .enumerate()
+        .map(|(index, argument)| {
+            let argument_type = declared.as_ref().map(|declared| declared[index].0);
+            Value::from_json(argument, argument_type).ok_or_else(|| format!("argument {} is not a value of type {}", index + 1, argument_type.map_or("that can be sent", glow::type_name)))
+        })
+        .collect()
 }
 
 /// Reads a path "1.2.3" or "1/2/3" (empty: the root; None: not numbers). Why: the face sends paths as text.
@@ -142,24 +198,23 @@ fn run(address: String, receiver: Receiver<Ask>) {
             }
             while let Ok(request) = receiver.try_recv() {
                 match request {
-                    Ask::Set(path, requested) => {
-                        let parameter_type = consumer.tree.get(&path).and_then(|element| element.parameter_type);
-                        let enum_names: Vec<(String, i64)> = consumer.tree.get(&path).map(|element| element.enum_map.clone()).unwrap_or_default();
-                        // The face can give an enum by its name.
-                        let resolved = match (&requested, enum_names.is_empty()) {
-                            (JsonValue::String(name), false) => enum_names.iter().find(|(entry_name, _)| entry_name == name).map(|(_, number)| json!(number)).unwrap_or(requested),
-                            _ => requested,
-                        };
-                        let value = Value::from_json(&resolved, parameter_type).ok_or("a value of the parameter's type")?;
-                        consumer.set(&path, value)?;
-                    }
+                    Ask::Set(path, requested) => match value_for(consumer.tree.get(&path), requested) {
+                        Ok(value) => {
+                            consumer.set(&path, value)?;
+                            // An old refusal of this parameter no longer holds.
+                            let shown_path = dotted(&path);
+                            open().results.retain(|result| !(result["id"].is_null() && result["path"] == shown_path.as_str()));
+                        }
+                        Err(reason) => refuse(&address, &path, reason),
+                    },
                     Ask::Connect(path, target, sources, operation) => consumer.connect(&path, target, &sources, operation)?,
-                    Ask::Invoke(path, arguments) => {
-                        let types: Vec<i64> = consumer.tree.get(&path).and_then(|element| element.arguments.clone()).unwrap_or_default().iter().map(|argument| argument.0).collect();
-                        let values: Vec<Value> = arguments.iter().enumerate().filter_map(|(index, argument)| Value::from_json(argument, types.get(index).copied())).collect();
-                        let id = consumer.invoke(&path, &values)?;
-                        pending.insert(id, path);
-                    }
+                    Ask::Invoke(path, arguments) => match arguments_for(consumer.tree.get(&path), &arguments) {
+                        Ok(values) => {
+                            let id = consumer.invoke(&path, &values)?;
+                            pending.insert(id, path);
+                        }
+                        Err(reason) => refuse(&address, &path, reason),
+                    },
                 }
             }
             if last_keepalive.elapsed() > KEEPALIVE {
@@ -192,11 +247,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             opened.tree = consumer.tree.clone();
             for (id, (ok, result_values)) in std::mem::take(&mut consumer.results) {
                 let path = pending.remove(&id).unwrap_or_default();
-                opened.results.push(json!({"id": id, "path": dotted(&path), "success": ok, "result": result_values.iter().map(Value::json).collect::<Vec<_>>(), "t": wbs_common::now_f64()}));
-                let result_count = opened.results.len();
-                if result_count > 20 {
-                    opened.results.drain(..result_count - 20);
-                }
+                push_result(&mut opened.results, json!({"id": id, "path": dotted(&path), "success": ok, "result": result_values.iter().map(Value::json).collect::<Vec<_>>(), "t": wbs_common::now_f64()}));
             }
             opened.stats = json!({
                 "messages": consumer.messages, "bytes": consumer.bytes_in, "frames": consumer.decoder.frames, "crc_errors": consumer.decoder.checksum_errors,

@@ -28,6 +28,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 - A recorded root reply of another provider.
 - The factor, formula, default, schema, template and matrix parameter fields, round trip; the tester checks the
   default and the factor.
+- The viewer refuses a value or an argument of the wrong type and a wrong number of arguments, sends nothing for it,
+  and stays connected.
 - Offline nodes are not walked, and are walked when they come online.
 - Streams: integer, real, zero and octet entries (all 18 formats); the viewer subscribes while a node is open; the
   tester checks the stream descriptors.

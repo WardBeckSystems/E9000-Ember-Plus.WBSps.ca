@@ -90,6 +90,11 @@ pub const TYPE_ENUM: i64 = 6;
 /// The parameter type octets.
 pub const TYPE_OCTETS: i64 = 7;
 
+/// Gives the name of a parameter type. Why: a refusal says which type was expected.
+pub fn type_name(parameter_type: i64) -> &'static str {
+    ["null", "integer", "real", "string", "boolean", "trigger", "enum", "octets"].get(parameter_type as usize).copied().unwrap_or("unknown")
+}
+
 // The access values.
 /// The access read.
 pub const ACCESS_READ: i64 = 1;
@@ -163,19 +168,34 @@ impl Value {
             Value::Null => JsonValue::Null,
         }
     }
-    /// Gives a JSON value in the parameter's type (None when it does not fit). Why: the face sends JSON values.
+    /// Gives a JSON value in the parameter's type (None when it does not fit). Why: the face sends JSON values, and a
+    /// value of another type must not reach the provider. With no type known, the JSON type decides.
     pub fn from_json(json_value: &JsonValue, parameter_type: Option<i64>) -> Option<Value> {
         Some(match (parameter_type, json_value) {
-            (_, JsonValue::Null) => Value::Null,
+            (None | Some(TYPE_TRIGGER), JsonValue::Null) => Value::Null,
+            (_, JsonValue::Null) => return None,
             (Some(TYPE_BOOLEAN), JsonValue::Bool(flag)) => Value::Boolean(*flag),
-            (Some(TYPE_BOOLEAN), JsonValue::String(text)) => Value::Boolean(matches!(text.trim().to_lowercase().as_str(), "1" | "true" | "on" | "yes")),
+            (Some(TYPE_BOOLEAN), JsonValue::String(text)) => match text.trim().to_lowercase().as_str() {
+                "1" | "true" | "on" | "yes" => Value::Boolean(true),
+                "0" | "false" | "off" | "no" => Value::Boolean(false),
+                _ => return None,
+            },
             (Some(TYPE_BOOLEAN), JsonValue::Number(number)) => Value::Boolean(number.as_f64()? != 0.0),
-            (Some(TYPE_INTEGER | TYPE_ENUM), JsonValue::Number(number)) => Value::Integer(number.as_i64().or_else(|| number.as_f64().map(|real| real.round() as i64))?),
+            (Some(TYPE_INTEGER | TYPE_ENUM), JsonValue::Number(number)) => Value::Integer(number.as_i64().or_else(|| number.as_f64().filter(|real| real.abs() < i64::MAX as f64).map(|real| real.round() as i64))?),
             (Some(TYPE_INTEGER | TYPE_ENUM), JsonValue::String(text)) => Value::Integer(text.trim().parse().ok()?),
             (Some(TYPE_REAL), JsonValue::Number(number)) => Value::Real(number.as_f64()?),
             (Some(TYPE_REAL), JsonValue::String(text)) => Value::Real(text.trim().parse().ok()?),
             (Some(TYPE_STRING), JsonValue::String(text)) => Value::Text(text.clone()),
             (Some(TYPE_STRING), other) => Value::Text(other.to_string()),
+            // Octets are shown as hexadecimal, and typed so.
+            (Some(TYPE_OCTETS), JsonValue::String(text)) => {
+                let digits: Vec<u32> = text.chars().filter(|character| !character.is_whitespace()).map(|character| character.to_digit(16)).collect::<Option<_>>()?;
+                if !digits.len().is_multiple_of(2) {
+                    return None;
+                }
+                Value::Octets(digits.chunks(2).map(|pair| (pair[0] * 16 + pair[1]) as u8).collect())
+            }
+            (Some(TYPE_INTEGER | TYPE_ENUM | TYPE_REAL | TYPE_BOOLEAN | TYPE_OCTETS), _) => return None,
             (_, JsonValue::Bool(flag)) => Value::Boolean(*flag),
             (_, JsonValue::Number(number)) => number.as_i64().map(Value::Integer).or_else(|| number.as_f64().map(Value::Real))?,
             (_, JsonValue::String(text)) => Value::Text(text.clone()),
@@ -1003,5 +1023,16 @@ mod tests {
         assert_eq!(decoded.items, sent.into_iter().map(Item::Element).collect::<Vec<_>>());
         let gain_json = gain.json();
         assert_eq!((&gain_json["factor"], &gain_json["default"], &gain_json["formula"]), (&json!(32), &json!(-640), &json!("$/32\n$*32")));
+    }
+
+    /// Checks that a JSON value of the wrong type gives no value (issue #7).
+    #[test]
+    fn a_value_that_does_not_fit_is_refused() {
+        for (value, parameter_type) in [(json!("abc"), TYPE_INTEGER), (json!(true), TYPE_INTEGER), (json!(null), TYPE_INTEGER), (json!("abc"), TYPE_REAL), (json!("abc"), TYPE_BOOLEAN), (json!("0g"), TYPE_OCTETS), (json!("abc"), TYPE_OCTETS), (json!(1e300), TYPE_INTEGER)] {
+            assert_eq!(Value::from_json(&value, Some(parameter_type)), None, "{value} as {}", type_name(parameter_type));
+        }
+        assert_eq!(Value::from_json(&json!("off"), Some(TYPE_BOOLEAN)), Some(Value::Boolean(false)));
+        assert_eq!(Value::from_json(&json!("0a ff"), Some(TYPE_OCTETS)), Some(Value::Octets(vec![10, 255])));
+        assert_eq!(Value::from_json(&json!(null), Some(TYPE_TRIGGER)), Some(Value::Null));
     }
 }

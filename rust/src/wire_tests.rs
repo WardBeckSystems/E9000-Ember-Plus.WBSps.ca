@@ -539,3 +539,44 @@ fn a_node_that_comes_online_is_walked() {
     until(&mut changing, |connection_state| connection_state.messages >= 2);
     assert_eq!(changing.unwalked(), [vec![1]]);
 }
+
+/// Checks that the viewer refuses a value or an argument of the wrong type, sends nothing for it, and stays live (issue #7).
+#[test]
+fn the_viewer_refuses_a_write_that_does_not_fit() {
+    let _viewer_held = VIEWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, received) = scripted(true, |item| match directory_asked(item) {
+        Some([]) => {
+            let mut gain = Element::new(Kind::Parameter, vec![1], "gain");
+            gain.value = Some(Value::Integer(3));
+            let mut function = Element::new(Kind::Function, vec![2], "add");
+            function.arguments = Some(vec![(glow::TYPE_INTEGER, "first".into()), (glow::TYPE_INTEGER, "second".into())]);
+            vec![glow::root(vec![gain.tlv(false), function.tlv(false)])]
+        }
+        _ => Vec::new(),
+    });
+    let writes = || received.lock().unwrap().iter().filter(|item| directory_asked(item).is_none()).cloned().collect::<Vec<_>>();
+    let refusals = |status: &serde_json::Value| status["results"].as_array().map_or(0, Vec::len);
+    let live = |count: usize| viewer_until(&address, &[], Duration::from_secs(5), |status| status["state"] == "live" && status["known"] == 2 && refusals(status) == count);
+    live(0);
+    use crate::viewer::{ask, Ask};
+    // The type is not sent by this provider: the value tells it.
+    ask(Ask::Set(vec![1], serde_json::json!("abc"))).unwrap();
+    assert_eq!(live(1)["results"][0]["result"][0], "not a value of type integer");
+    ask(Ask::Invoke(vec![2], vec![serde_json::json!("x"), serde_json::json!(2)])).unwrap();
+    assert_eq!(live(2)["results"][1]["result"][0], "argument 1 is not a value of type integer");
+    ask(Ask::Invoke(vec![2], vec![serde_json::json!(2)])).unwrap();
+    assert_eq!(live(3)["results"][2]["result"][0], "the function takes 2 arguments, 1 given");
+    assert!(writes().is_empty(), "{:?}", writes());
+    // Good writes go out, and the refusal of the parameter goes.
+    ask(Ask::Set(vec![1], serde_json::json!("7"))).unwrap();
+    ask(Ask::Invoke(vec![2], vec![serde_json::json!("1"), serde_json::json!(2)])).unwrap();
+    live(2);
+    let started = Instant::now();
+    while writes().len() < 3 {
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", writes());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let sent = writes();
+    assert!(sent.iter().any(|item| matches!(item, Item::Element(element) if element.value == Some(Value::Integer(7)))), "{sent:?}");
+    assert!(sent.iter().any(|item| matches!(item, Item::Command { command_number: glow::INVOKE, invocation: Some((_, values)), .. } if values == &[Value::Integer(1), Value::Integer(2)])), "{sent:?}");
+}
