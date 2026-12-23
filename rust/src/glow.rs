@@ -230,6 +230,17 @@ pub struct Connection {
     pub disposition: Option<i64>,
 }
 
+/// Where a matrix keeps the parameters of its targets, sources and connections (Glow ParametersLocation).
+///
+/// Why: a consumer links a crosspoint to its gain through it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParametersLocation {
+    /// The whole path of the node that holds them.
+    BasePath(Vec<u32>),
+    /// The number of that node below the matrix.
+    Inline(i64),
+}
+
 /// One element: all the fields that a kind can carry (the others stay None).
 ///
 /// Why: one type for each kind keeps the tree, the reader and the writer simple.
@@ -240,6 +251,12 @@ pub struct Element {
     pub identifier: Option<String>,
     pub description: Option<String>,
     pub is_online: Option<bool>,
+    /// A node: the root of a device's tree inside a bigger tree.
+    pub is_root: Option<bool>,
+    /// The schemas that a node, parameter or matrix complies with, one on each line.
+    pub schema_identifiers: Option<String>,
+    /// The path of the template of the element.
+    pub template_reference: Option<Vec<u32>>,
     // Parameter fields.
     pub value: Option<Value>,
     pub minimum: Option<Value>,
@@ -250,6 +267,11 @@ pub struct Element {
     pub step: Option<Value>,
     pub parameter_type: Option<i64>,
     pub enum_map: Vec<(String, i64)>,
+    /// The value shown is the value divided by the factor; so are the minimum, maximum, step and default.
+    pub factor: Option<i64>,
+    /// The formula from the device value to the value shown, a line feed, and the formula back.
+    pub formula: Option<String>,
+    pub default_value: Option<Value>,
     /// The stream that carries the parameter's changes (to a consumer that subscribed).
     pub stream_identifier: Option<i64>,
     /// Where the value is in an octet stream entry: (the StreamFormat number, the byte offset).
@@ -261,6 +283,9 @@ pub struct Element {
     pub source_count: Option<i64>,
     pub maximum_total: Option<i64>,
     pub maximum_per_target: Option<i64>,
+    pub parameters_location: Option<ParametersLocation>,
+    /// The number of the gain parameter of a connection, in the parameters of the matrix.
+    pub gain_parameter_number: Option<i64>,
     pub labels: Vec<(Vec<u32>, String)>,
     pub targets: Option<Vec<u32>>,
     pub sources: Option<Vec<u32>>,
@@ -278,7 +303,8 @@ impl Element {
     /// Gives an element with an identifier and no other fields. Why: the tree builds each element from it.
     pub fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element {
         Element {
-            kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, value: None, minimum: None, maximum: None,
+            kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, is_root: None, schema_identifiers: None, template_reference: None,
+            factor: None, formula: None, default_value: None, parameters_location: None, gain_parameter_number: None, value: None, minimum: None, maximum: None,
             access: None, format: None, enumeration: None, step: None, parameter_type: None, enum_map: Vec::new(), stream_identifier: None, stream_descriptor: None, matrix_type: None,
             addressing_mode: None, target_count: None, source_count: None, maximum_total: None, maximum_per_target: None, labels: Vec::new(),
             targets: None, sources: None, connections: Vec::new(), arguments: None, result: None, template: Vec::new(), children: Vec::new(),
@@ -308,8 +334,14 @@ impl Element {
         let value_field = |field_number: u32, optional_value: &Option<Value>| optional_value.as_ref().map(|value| Tlv::context_field(field_number, value.tlv()));
         fields.extend(text_field(0, &self.identifier));
         fields.extend(text_field(1, &self.description));
+        let reference_field = |field_number: u32| self.template_reference.as_ref().map(|path| Tlv::context_field(field_number, Tlv::relative_oid(path)));
         match self.kind {
-            Kind::Node => fields.extend(self.is_online.map(|online| Tlv::context_field(3, Tlv::boolean(online)))),
+            Kind::Node => {
+                fields.extend(self.is_root.map(|is_root| Tlv::context_field(2, Tlv::boolean(is_root))));
+                fields.extend(self.is_online.map(|online| Tlv::context_field(3, Tlv::boolean(online))));
+                fields.extend(text_field(4, &self.schema_identifiers));
+                fields.extend(reference_field(5));
+            }
             Kind::Parameter => {
                 fields.extend(value_field(2, &self.value));
                 fields.extend(value_field(3, &self.minimum));
@@ -317,6 +349,11 @@ impl Element {
                 fields.extend(integer_field(5, self.access));
                 fields.extend(text_field(6, &self.format));
                 fields.extend(text_field(7, &self.enumeration));
+                fields.extend(integer_field(8, self.factor));
+                fields.extend(text_field(10, &self.formula));
+                fields.extend(value_field(12, &self.default_value));
+                fields.extend(text_field(17, &self.schema_identifiers));
+                fields.extend(reference_field(18));
                 fields.extend(self.is_online.map(|online| Tlv::context_field(9, Tlv::boolean(online))));
                 fields.extend(value_field(11, &self.step));
                 fields.extend(integer_field(13, self.parameter_type));
@@ -334,6 +371,15 @@ impl Element {
                 fields.extend(integer_field(5, self.source_count));
                 fields.extend(integer_field(6, self.maximum_total));
                 fields.extend(integer_field(7, self.maximum_per_target));
+                fields.extend(self.parameters_location.as_ref().map(|location| {
+                    Tlv::context_field(8, match location {
+                        ParametersLocation::BasePath(path) => Tlv::relative_oid(path),
+                        ParametersLocation::Inline(number) => Tlv::integer(*number),
+                    })
+                }));
+                fields.extend(integer_field(9, self.gain_parameter_number));
+                fields.extend(text_field(11, &self.schema_identifiers));
+                fields.extend(reference_field(12));
                 if !self.labels.is_empty() {
                     let label_list = self.labels.iter().map(|(base_path, description)| Tlv::context_field(0, Tlv::application(LABEL, vec![Tlv::context_field(0, Tlv::relative_oid(base_path)), Tlv::context_field(1, Tlv::utf8(description))]))).collect();
                     fields.push(Tlv::context_field(10, Tlv::sequence(label_list)));
@@ -343,6 +389,7 @@ impl Element {
                 let tuple = |tuple_items: &Vec<(i64, String)>| Tlv::sequence(tuple_items.iter().map(|(item_type, name)| Tlv::context_field(0, Tlv::application(TUPLE_ITEM, vec![Tlv::context_field(0, Tlv::integer(*item_type)), Tlv::context_field(1, Tlv::utf8(name))]))).collect());
                 fields.extend(self.arguments.as_ref().map(|arguments| Tlv::context_field(2, tuple(arguments))));
                 fields.extend(self.result.as_ref().map(|result_items| Tlv::context_field(3, tuple(result_items))));
+                fields.extend(reference_field(4));
             }
             // A template has no contents SET: `tlv` writes its fields.
             Kind::Template => return None,
@@ -405,6 +452,18 @@ impl Element {
         }
         put("description", json!(self.description));
         put("isOnline", json!(self.is_online));
+        put("isRoot", json!(self.is_root));
+        put("schemaIdentifiers", json!(self.schema_identifiers));
+        put("templateReference", json!(self.template_reference));
+        put("factor", json!(self.factor));
+        put("formula", json!(self.formula));
+        put("default", self.default_value.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
+        put("parametersLocation", match &self.parameters_location {
+            Some(ParametersLocation::BasePath(path)) => json!(path),
+            Some(ParametersLocation::Inline(number)) => json!(number),
+            None => JsonValue::Null,
+        });
+        put("gainParameterNumber", json!(self.gain_parameter_number));
         put("value", self.value.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
         put("minimum", self.minimum.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
         put("maximum", self.maximum.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
@@ -694,8 +753,14 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
         let value_field = |field_number| contents.field(field_number).and_then(Value::of);
         element.identifier = text_field(0);
         element.description = text_field(1);
+        let reference_field = |field_number| contents.field(field_number).and_then(Tlv::as_relative_oid);
         match kind {
-            Kind::Node => element.is_online = contents.field(3).and_then(Tlv::as_boolean),
+            Kind::Node => {
+                element.is_root = contents.field(2).and_then(Tlv::as_boolean);
+                element.is_online = contents.field(3).and_then(Tlv::as_boolean);
+                element.schema_identifiers = text_field(4);
+                element.template_reference = reference_field(5);
+            }
             Kind::Parameter => {
                 element.value = value_field(2);
                 element.minimum = value_field(3);
@@ -703,6 +768,11 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 element.access = integer_field(5);
                 element.format = text_field(6);
                 element.enumeration = text_field(7);
+                element.factor = integer_field(8);
+                element.formula = text_field(10);
+                element.default_value = value_field(12);
+                element.schema_identifiers = text_field(17);
+                element.template_reference = reference_field(18);
                 element.is_online = contents.field(9).and_then(Tlv::as_boolean);
                 element.step = value_field(11);
                 element.parameter_type = integer_field(13);
@@ -719,6 +789,10 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 element.source_count = integer_field(5);
                 element.maximum_total = integer_field(6);
                 element.maximum_per_target = integer_field(7);
+                element.parameters_location = contents.field(8).and_then(|location| location.as_relative_oid().map(ParametersLocation::BasePath).or_else(|| location.as_integer().map(ParametersLocation::Inline)));
+                element.gain_parameter_number = integer_field(9);
+                element.schema_identifiers = text_field(11);
+                element.template_reference = reference_field(12);
                 if let Some(label_collection) = contents.field(10) {
                     element.labels = label_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|label| Some((label.field(0)?.as_relative_oid()?, label.field(1)?.as_text()?))).collect();
                 }
@@ -727,6 +801,7 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
                 let tuple = |tuple: &Tlv| tuple.kids().iter().filter_map(|wrapper| wrapper.kids().first()).map(|item| (item.field(0).and_then(Tlv::as_integer).unwrap_or(0), item.field(1).and_then(Tlv::as_text).unwrap_or_default())).collect();
                 element.arguments = contents.field(2).map(tuple);
                 element.result = contents.field(3).map(tuple);
+                element.template_reference = reference_field(4);
             }
             Kind::Template => {}
         }
@@ -895,5 +970,38 @@ mod tests {
         assert_eq!(stream_value(21, -1, &[0; 8]), None);
         assert_eq!(stream_value(1, 0, &[0; 8]), None);
         assert_eq!((0..32).filter(|format| stream_size(*format).is_some()).count(), 18);
+    }
+
+    /// Checks the round trip of the factor, formula, default and schema fields of each kind, and the JSON of a factor (issue #5).
+    #[test]
+    fn the_other_fields_round_trip() {
+        let mut gain = Element::new(Kind::Parameter, vec![1, 1], "gain");
+        gain.parameter_type = Some(TYPE_INTEGER);
+        gain.value = Some(Value::Integer(-640));
+        gain.factor = Some(32);
+        gain.formula = Some("$/32\n$*32".into());
+        gain.default_value = Some(Value::Integer(-640));
+        gain.schema_identifiers = Some("de.example.gain\nde.example.level".into());
+        gain.template_reference = Some(vec![9, 1]);
+        let mut node = Element::new(Kind::Node, vec![1, 2], "strip");
+        node.is_root = Some(true);
+        node.is_online = Some(true);
+        node.schema_identifiers = Some("de.example.strip".into());
+        node.template_reference = Some(vec![9, 2]);
+        let mut matrix = Element::new(Kind::Matrix, vec![1, 3], "mixer");
+        matrix.parameters_location = Some(ParametersLocation::BasePath(vec![1, 4]));
+        matrix.gain_parameter_number = Some(1);
+        matrix.schema_identifiers = Some("de.example.matrix".into());
+        matrix.template_reference = Some(vec![9, 3]);
+        let mut inline = matrix.clone();
+        inline.path = vec![1, 5];
+        inline.parameters_location = Some(ParametersLocation::Inline(7));
+        let mut function = Element::new(Kind::Function, vec![1, 6], "reset");
+        function.template_reference = Some(vec![9, 4]);
+        let sent = [gain.clone(), node, matrix, inline, function];
+        let decoded = decode(&elements(&sent)).unwrap();
+        assert_eq!(decoded.items, sent.into_iter().map(Item::Element).collect::<Vec<_>>());
+        let gain_json = gain.json();
+        assert_eq!((&gain_json["factor"], &gain_json["default"], &gain_json["formula"]), (&json!(32), &json!(-640), &json!("$/32\n$*32")));
     }
 }

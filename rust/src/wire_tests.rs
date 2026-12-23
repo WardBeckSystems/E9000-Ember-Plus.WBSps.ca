@@ -470,3 +470,24 @@ fn the_tester_checks_the_stream_descriptors() {
     assert_eq!(grade, Grade::Fail);
     assert!(detail.contains("1: shares stream 7 with no stream descriptor") && detail.contains("2: 4 bytes at offset 6 of a 8 byte stream entry"), "{detail}");
 }
+
+/// Checks that the tester fails a default of the wrong type or out of range, and a factor of 0 (issue #5).
+#[test]
+fn the_tester_checks_defaults_and_factors() {
+    let parameter = |number: u32, default_value: Value| {
+        let mut element = Element::new(Kind::Parameter, vec![number], "gain");
+        element.parameter_type = Some(glow::TYPE_INTEGER);
+        element.minimum = Some(Value::Integer(-10));
+        element.maximum = Some(Value::Integer(10));
+        element.default_value = Some(default_value);
+        element
+    };
+    let good = std::collections::BTreeMap::from([(vec![1], parameter(1, Value::Integer(0)))]);
+    assert_eq!(graded(&tester::check_tree(&good), "parameters").0, Grade::Pass);
+    let mut zero = parameter(3, Value::Integer(0));
+    zero.factor = Some(0);
+    let bad = std::collections::BTreeMap::from([(vec![1], parameter(1, Value::Text("a".into()))), (vec![2], parameter(2, Value::Integer(11))), (vec![3], zero)]);
+    let (grade, detail) = graded(&tester::check_tree(&bad), "parameters");
+    assert_eq!(grade, Grade::Fail);
+    assert!(detail.starts_with("3: ") && detail.contains("a factor of 0") && detail.contains("a default out of range"), "{detail}");
+}

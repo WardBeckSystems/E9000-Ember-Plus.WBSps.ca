@@ -12,7 +12,8 @@
 //!   decode       each message decodes as Glow
 //!   walk         the GetDirectory of each node (and matrix) is answered; the slowest answer
 //!   numbers      the paths are unique; each element has an identifier; the identifiers are unique among siblings
-//!   parameters   a value of its declared type; the value of an enum is one of its entries; minimum ≤ value ≤ maximum
+//!   parameters   a value and a default of its declared type; the value of an enum is one of its entries; minimum ≤ value
+//!                and default ≤ maximum; a factor is not 0
 //!   matrices     targets and sources as counted; each connection is between a target and sources that it lists; the
 //!                base paths of the labels are in the tree
 //!   functions    their arguments and results are described
@@ -219,6 +220,23 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     (out, consumer.tree)
 }
 
+/// True when `value` is of the parameter type `value_type`. Why: the value and the default are checked alike.
+fn fits(value_type: i64, value: &Value) -> bool {
+    matches!(
+        (value_type, value),
+        (glow::TYPE_INTEGER | glow::TYPE_ENUM, Value::Integer(_)) | (glow::TYPE_REAL, Value::Real(_) | Value::Integer(_)) | (glow::TYPE_STRING, Value::Text(_)) | (glow::TYPE_BOOLEAN, Value::Boolean(_)) | (glow::TYPE_OCTETS, Value::Octets(_)) | (glow::TYPE_TRIGGER, _) | (_, Value::Null)
+    )
+}
+
+/// Gives a number value as a real (None for other types). Why: ranges compare integers and reals.
+fn numeric(value: &Value) -> Option<f64> {
+    match value {
+        Value::Integer(integer) => Some(*integer as f64),
+        Value::Real(real) => Some(*real),
+        _ => None,
+    }
+}
+
 /// Gives the checks of a walked tree: numbers, parameters, matrices and functions.
 ///
 /// Why: `run` uses it, and the tests check that it finds a tree that is not correct.
@@ -247,13 +265,22 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     for element in tree.values().filter(|element| element.kind == Kind::Parameter) {
         parameter_count += 1;
         let at = dotted(&element.path);
+        if element.factor == Some(0) {
+            problems.push(format!("{at}: a factor of 0"));
+        }
+        if let Some(default_value) = &element.default_value {
+            let default_type = element.parameter_type.or_else(|| element.value.as_ref().map(Value::type_of)).unwrap_or_else(|| default_value.type_of());
+            let low = element.minimum.as_ref().and_then(numeric);
+            let high = element.maximum.as_ref().and_then(numeric);
+            if !fits(default_type, default_value) {
+                problems.push(format!("{at}: a default {default_value:?} for type {default_type}"));
+            } else if numeric(default_value).is_some_and(|number| low.is_some_and(|low| number < low) || high.is_some_and(|high| number > high)) {
+                problems.push(format!("{at}: a default out of range"));
+            }
+        }
         let Some(value) = &element.value else { continue };
         let value_type = element.parameter_type.unwrap_or_else(|| value.type_of());
-        let fits = matches!(
-            (value_type, value),
-            (glow::TYPE_INTEGER | glow::TYPE_ENUM, Value::Integer(_)) | (glow::TYPE_REAL, Value::Real(_) | Value::Integer(_)) | (glow::TYPE_STRING, Value::Text(_)) | (glow::TYPE_BOOLEAN, Value::Boolean(_)) | (glow::TYPE_OCTETS, Value::Octets(_)) | (glow::TYPE_TRIGGER, _) | (_, Value::Null)
-        );
-        if !fits {
+        if !fits(value_type, value) {
             problems.push(format!("{at}: a {value:?} for type {value_type}"));
             continue;
         }
@@ -271,11 +298,6 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
                 }
             }
         }
-        let numeric = |candidate: &Value| match candidate {
-            Value::Integer(integer) => Some(*integer as f64),
-            Value::Real(real) => Some(*real),
-            _ => None,
-        };
         if let (Some(number), Some(low)) = (numeric(value), element.minimum.as_ref().and_then(numeric)) {
             if number < low {
                 problems.push(format!("{at}: {number} under its minimum {low}"));

@@ -210,6 +210,9 @@ export class EmberView {
     let value: unknown = raw;
     if (element.type === 4) value = /^(1|true|on|yes)$/i.test(raw.trim());
     else if (element.type === 1 || element.type === 2 || element.type === 6) value = raw.trim() === '' ? null : Number(raw);
+    // The user types the value shown; the parameter takes it times its factor.
+    const factor = this.factorOf(element);
+    if (factor !== 1 && raw.trim() !== '' && Number.isFinite(Number(raw))) value = element.type === 2 ? Number(raw) * factor : Math.round(Number(raw) * factor);
     this.post({ set: { addr: this.address, path: this.pick, value } }).then((reply) => { if (!reply?.error) this.say('sent'); });
     this.editing = false;
   }
@@ -305,9 +308,21 @@ export class EmberView {
     properties.innerHTML = this.renderProperties(this.at(this.pick), open);
   }
 
+  /** Gives the factor of a parameter (1 when it has none). Why: an enum, a text and a flag are not scaled. */
+  private factorOf(element: any): number {
+    return element.factor && !element.enum && (element.type === undefined || element.type === 1 || element.type === 2) ? element.factor : 1;
+  }
+
+  /** Gives a number of a parameter as it is shown: divided by the factor. Why: the value, minimum, maximum, step and default are in device units. */
+  private scaled(element: any, raw: unknown): unknown {
+    const factor = this.factorOf(element);
+    return factor !== 1 && typeof raw === 'number' ? Number((raw / factor).toFixed(6)) : raw;
+  }
+
   /** Gives a parameter's value as text: an enum by name, a real with 2 decimals. Why: the tree and the fields show it. */
   private valueText(element: any): string {
     if (element.enum && typeof element.value === 'number') return element.enum.find((entry: any) => entry[1] === element.value)?.[0] ?? String(element.value);
+    if (this.factorOf(element) !== 1) return show(this.scaled(element, element.value));
     if (typeof element.value === 'number' && element.type === 2) return String(Math.round(element.value * 100) / 100);
     return show(element.value);
   }
@@ -341,11 +356,15 @@ export class EmberView {
       const writable = element.access === 2 || element.access === 3;
       const valueHtml = this.editing && writable
         ? (element.enum ? `<select class="em-edit" aria-label="${escapeHtml(element.identifier)}">${element.enum.map((entry: any) => `<option value="${entry[1]}"${entry[1] === element.value ? ' selected' : ''}>${escapeHtml(entry[0])}</option>`).join('')}</select>`
-          : `<input class="em-edit" value="${escapeHtml(typeof element.value === 'string' ? element.value : element.value ?? '')}" aria-label="${escapeHtml(element.identifier)}">`)
+          : `<input class="em-edit" value="${escapeHtml(this.scaled(element, element.value) ?? '')}" aria-label="${escapeHtml(element.identifier)}">`)
         : `<span class="em-v">${escapeHtml(this.valueText(element))}</span>`;
       tools = `<div class="em-prop${writable ? ' em-rw' : ''}"${writable ? ' data-em-set' : ''} title="${writable ? 'click to set' : 'read only'}"><span class="em-pname">value</span>${valueHtml}</div>`;
       rows.push(['type', TYPES[element.type] ?? String(element.type ?? '—')], ['access', ACCESS[element.access] ?? '—']);
-      if (element.minimum !== undefined || element.maximum !== undefined) rows.push(['range', `${show(element.minimum)} … ${show(element.maximum)}${element.step ? ` · step ${element.step}` : ''}`]);
+      const shown = (raw: unknown) => show(this.scaled(element, raw));
+      if (element.minimum !== undefined || element.maximum !== undefined) rows.push(['range', `${shown(element.minimum)} … ${shown(element.maximum)}${element.step ? ` · step ${shown(element.step)}` : ''}`]);
+      if (element.default !== undefined) rows.push(['default', shown(element.default)]);
+      if (element.factor !== undefined) rows.push(['factor', String(element.factor)]);
+      if (element.formula) rows.push(['formula', element.formula.split('\n').join(' · ')]);
       if (element.format) rows.push(['format', element.format]);
       if (element.streamIdentifier !== undefined) rows.push(['stream', `${element.streamIdentifier}${element.streamDescriptor ? ` · format ${element.streamDescriptor.format} at byte ${element.streamDescriptor.offset}` : ''}`]);
     } else if (element.kind === 'function') {
@@ -356,7 +375,11 @@ export class EmberView {
     } else if (element.kind === 'matrix') {
       rows.push(['type', ['oneToN', 'oneToOne', 'nToN'][element.matrixType] ?? '—'], ['size', `${element.targetCount ?? element.targets?.length ?? '?'} × ${element.sourceCount ?? element.sources?.length ?? '?'}`]);
       tools = this.grid(element);
+      if (element.parametersLocation !== undefined) rows.push(['parameters at', Array.isArray(element.parametersLocation) ? dot(element.parametersLocation) : `${dot(element.path)}.${element.parametersLocation}`]);
+      if (element.gainParameterNumber !== undefined) rows.push(['gain parameter', String(element.gainParameterNumber)]);
     }
+    if (element.schemaIdentifiers) rows.push(['schema', element.schemaIdentifiers.split('\n').join(', ')]);
+    if (element.templateReference) rows.push(['template', dot(element.templateReference)]);
     return `${tools}${rows.map(([fieldName, fieldValue]) => `<div class="em-prop"><span class="em-pname">${escapeHtml(fieldName)}</span><span class="em-v">${escapeHtml(fieldValue)}</span></div>`).join('')}<div class="em-msg" data-em-msg></div>`;
   }
 

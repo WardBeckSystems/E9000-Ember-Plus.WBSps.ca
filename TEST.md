@@ -26,6 +26,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 - Glow: each element kind and command, nested and qualified, round trip; an unknown element, a bad number or a newer
   root content drops only itself (a warning); templates are read.
 - A recorded root reply of another provider.
+- The factor, formula, default, schema, template and matrix parameter fields, round trip; the tester checks the
+  default and the factor.
 - Streams: integer, real, zero and octet entries (all 18 formats); the viewer subscribes while a node is open; the
   tester checks the stream descriptors.
 - A dead provider: the viewer ends with an error when keep-alives get no answer; a write to a provider that never

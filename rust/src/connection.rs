@@ -222,7 +222,7 @@ impl ConsumerConnection {
         if !element.template.is_empty() {
             old.template = element.template.clone();
         }
-        over!(identifier, description, is_online, value, minimum, maximum, access, format, enumeration, step, parameter_type, stream_identifier, stream_descriptor, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
+        over!(identifier, description, is_online, is_root, schema_identifiers, template_reference, factor, formula, default_value, parameters_location, gain_parameter_number, value, minimum, maximum, access, format, enumeration, step, parameter_type, stream_identifier, stream_descriptor, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
         if !element.enum_map.is_empty() {
             old.enum_map = element.enum_map.clone();
         }
