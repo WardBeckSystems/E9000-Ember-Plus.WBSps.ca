@@ -63,14 +63,14 @@ export class EmberView {
       <section class="dv-m498 em-node" data-rack-break="page" data-rack-group="EMBER+" aria-label="WBS Ember tree">
         <div class="dv-m498-top"><span>WBS</span><i class="dv-screw"></i><span>E9000</span></div><div class="wbs-mod-does">EMBER+ NODE</div>
         <div class="em-keys">
-          <button type="button" class="dv-key" data-em="control" title="Consumers may set, connect and invoke (off: read only)">CONTROL</button>
-          <button type="button" class="dv-key" data-em="advertise" title="The WBS Ember tree on Bonjour (_ember._tcp)">ADVERTISE</button>
-          <button type="button" class="dv-key" data-em-act="test" title="Walk the open provider whole and check it">TEST</button>
+          <button type="button" class="wbs-key dv-key" data-em="control" title="Consumers may set, connect and invoke (off: read only)">CONTROL</button>
+          <button type="button" class="wbs-key dv-key" data-em="advertise" title="The WBS Ember tree on Bonjour (_ember._tcp)">ADVERTISE</button>
+          <button type="button" class="wbs-key dv-key" data-em-act="test" title="Walk the open provider whole and check it">TEST</button>
         </div>
         <div class="em-mode" data-em-mode></div>
         <div class="dv-add">
           <textarea rows="2" spellcheck="false" data-em-addr placeholder="host:port" aria-label="Ember+ provider to add"></textarea>
-          <div class="dv-add-row"><button type="button" class="dv-btn" data-em-act="add">Add</button></div>
+          <div class="dv-add-row"><button type="button" class="wbs-key dv-btn" data-em-act="add">Add</button></div>
         </div>
         <i class="dv-screw dv-screw-bottom"></i>
       </section>
@@ -268,6 +268,7 @@ export class EmberView {
     mode.title = (transmit.consumers ?? []).map((consumer: any) => `${consumer.peer} · ${consumer.watched} watched`).join('\n');
     const testKey = this.host.querySelector<HTMLElement>('[data-em-act="test"]')!;
     testKey.classList.toggle('dv-on', !!test?.running);
+    testKey.setAttribute('aria-pressed', String(!!test?.running));
 
     const KEY = '<span class="dv-sq" aria-hidden="true"></span>';
     const rows = (receive.providers ?? []).map((provider: any) => {
@@ -372,7 +373,7 @@ export class EmberView {
       if (element.streamIdentifier !== undefined) rows.push(['stream', `${element.streamIdentifier}${element.streamDescriptor ? ` · format ${element.streamDescriptor.format} at byte ${element.streamDescriptor.offset}` : ''}`]);
     } else if (element.kind === 'function') {
       const argumentInputs = (element.arguments ?? []).map((argument: any) => `<input data-em-arg placeholder="${escapeHtml(argument.name)} (${TYPES[argument.type] ?? argument.type})" aria-label="${escapeHtml(argument.name)}">`).join('');
-      tools = `<div class="dv-add">${argumentInputs}<div class="dv-add-row"><button type="button" class="dv-btn" data-em-act="invoke">INVOKE</button></div></div>`;
+      tools = `<div class="dv-add">${argumentInputs}<div class="dv-add-row"><button type="button" class="wbs-key dv-btn" data-em-act="invoke">INVOKE</button></div></div>`;
       const lastResult = (this.reply?.receive?.open?.results ?? []).filter((result: any) => result.path === dot(element.path)).at(-1);
       if (lastResult) rows.push(['result', `${lastResult.success ? 'OK' : 'FAILED'} · ${lastResult.result.map(show).join(', ')}`]);
     } else if (element.kind === 'matrix') {
@@ -409,7 +410,7 @@ export class EmberView {
     }
     const options = (side: 1 | 2, list: number[]) => list.map((number) => `<option value="${number}">${escapeHtml(name(side, number))}</option>`).join('');
     const bar = `<div class="em-xbar"><select data-em-xt aria-label="Target">${options(1, targets)}</select><select data-em-xs aria-label="Source">${options(2, sources)}</select>
-      <button type="button" class="dv-btn" data-em-act="xconnect">CONNECT</button></div>`;
+      <button type="button" class="wbs-key dv-btn" data-em-act="xconnect">CONNECT</button></div>`;
     const rows = targets.map((target) => {
       const got = (matrix.connections ?? []).find((connection: any) => connection.target === target)?.sources ?? [];
       return `<div class="em-xrow${got.length ? ' em-xrow-on' : ''}"><span class="em-xt">${escapeHtml(name(1, target))}</span><span class="em-xs">${got.length

@@ -8,7 +8,6 @@
 .em-keys .dv-key.em-warn { color: #1c1200; background: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 6px rgba(245, 158, 11, 0.7); }
 .em-mode { font: 700 0.55rem ui-monospace, monospace; letter-spacing: 0.04em; opacity: 0.85; overflow-wrap: anywhere; }
 .em-node .dv-add { margin-top: auto; }
-.em-node .dv-btn { color: var(--wbs-ink, #e6eaee); border-color: currentColor; }
 .dv-m498.em-viewer { width: 380px; }
 .dv-m498.em-test { width: 220px; }
 /* the × of a provider is on the white strip: the ink of the strip, in every look */
@@ -36,7 +35,6 @@
 .em-rw:hover { box-shadow: inset 0 0 0 1px #f97316; }
 .em-edit { width: 100%; box-sizing: border-box; font: inherit; padding: 0 2px; }
 .em-props .dv-add input { width: 100%; box-sizing: border-box; font: inherit; margin-bottom: 2px; }
-.em-props .dv-btn { color: var(--wbs-strip-ink, #111); border-color: var(--wbs-strip-edge, #9a968a); }
 .em-msg { font-weight: 700; padding-top: 2px; }
 /* a matrix: crosspoints as lamps, lit (green) where connected */
 .em-grid { overflow: auto; max-height: 60%; margin-bottom: 4px; }
