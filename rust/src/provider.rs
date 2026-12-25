@@ -15,7 +15,7 @@ use crate::tree::{Source, Tree};
 use serde_json::{json, Value as JsonValue};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -56,11 +56,18 @@ pub fn broadcast(changed_elements: &[Element]) {
 ///
 /// Why: the WBS Ember tree must answer many consumers at the same time.
 pub fn serve(listener: TcpListener, source: &'static dyn Source) {
+    serve_callers(listener, source, |stream| stream.peer_addr().ok().map(|address| address.ip()));
+}
+
+/// `serve`, with the address of each caller from `address_of`. Why: a test gives an address of another machine.
+pub(crate) fn serve_callers(listener: TcpListener, source: &'static dyn Source, address_of: fn(&TcpStream) -> Option<IpAddr>) {
     for stream in listener.incoming().flatten() {
         if clients().len() >= MAXIMUM_CLIENTS {
             continue;
         }
         let peer = stream.peer_addr().map(|address| address.to_string()).unwrap_or_default();
+        // Ember+ carries no token: `WBS_CONTROL_PEERS` decides by the address alone.
+        let may_write = wbs_common::guard::control_write_allowed(address_of(&stream), None);
         let (sender, receiver) = channel();
         let watched = Arc::new(Mutex::new(0));
         let requests = Arc::new(Mutex::new(0));
@@ -69,7 +76,7 @@ pub fn serve(listener: TcpListener, source: &'static dyn Source) {
         std::thread::Builder::new()
             .name("ember-consumer".into())
             .spawn(move || {
-                let reason = session(stream, source, receiver, &watched, &requests).err().unwrap_or_default();
+                let reason = session(stream, source, receiver, &watched, &requests, may_write).err().unwrap_or_default();
                 clients().retain(|client| client.peer != peer);
                 crate::event(format!("consumer {peer} left{}", if reason.is_empty() { String::new() } else { format!(" ({reason})") }));
             })
@@ -115,7 +122,7 @@ fn now_at(tree: &Tree, path: &[u32]) -> Vec<Element> {
 ///
 /// Why: each consumer has its own state. A consumer silent for 10 minutes (keep-alives too) is closed, and so is a
 /// connection whose first byte is not an S101 frame start (Tap #68).
-fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receiver<Vec<Element>>, watched_count: &Mutex<usize>, requests: &Mutex<u64>) -> Result<(), String> {
+fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receiver<Vec<Element>>, watched_count: &Mutex<usize>, requests: &Mutex<u64>, may_write: bool) -> Result<(), String> {
     stream.set_read_timeout(Some(Duration::from_millis(100))).ok();
     stream.set_nodelay(true).ok();
     let mut decoder = Decoder::default();
@@ -159,7 +166,7 @@ fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receive
                                     continue;
                                 }
                             };
-                            handle(&mut stream, &tree, items, &mut watched, &mut seen)?;
+                            handle(&mut stream, &tree, items, &mut watched, &mut seen, may_write)?;
                             *watched_count.lock().unwrap() = watched.len();
                         }
                     }
@@ -207,7 +214,8 @@ fn session(mut stream: TcpStream, source: &'static dyn Source, receiver: Receive
 /// Does the items of one message: GetDirectory, Subscribe, Unsubscribe, Invoke, a set and a connection change.
 ///
 /// Why: the session calls it for each message. A refused write sends the element as it still is.
-fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeSet<Vec<u32>>, seen: &mut BTreeMap<Vec<u32>, Element>) -> Result<(), String> {
+fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut BTreeSet<Vec<u32>>, seen: &mut BTreeMap<Vec<u32>, Element>, may_write: bool) -> Result<(), String> {
+    let allowed = || may_write.then_some(()).ok_or_else(|| wbs_common::guard::CONTROL_PEER_REFUSAL.to_string());
     for item in items {
         match item {
             Item::Command { path, command_number: glow::GET_DIRECTORY, .. } => {
@@ -235,7 +243,7 @@ fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut B
             }
             Item::Command { path, command_number: glow::INVOKE, invocation, .. } => {
                 let (id, arguments) = invocation.unwrap_or((0, Vec::new()));
-                let outcome = tree.invoke(&path, &arguments);
+                let outcome = allowed().and_then(|()| tree.invoke(&path, &arguments));
                 if let Err(error) = &outcome {
                     crate::event(format!("invoke {}: {error}", dotted(&path)));
                 } else {
@@ -250,9 +258,9 @@ fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut B
             Item::Command { .. } => {}
             Item::Element(element) => {
                 let wrote = if let (Kind::Parameter, Some(value)) = (element.kind, &element.value) {
-                    Some(tree.set(&element.path, value))
+                    Some(allowed().and_then(|()| tree.set(&element.path, value)))
                 } else if element.kind == Kind::Matrix && !element.connections.is_empty() {
-                    Some(tree.connect(&element.path, &element.connections))
+                    Some(allowed().and_then(|()| tree.connect(&element.path, &element.connections)))
                 } else {
                     None
                 };

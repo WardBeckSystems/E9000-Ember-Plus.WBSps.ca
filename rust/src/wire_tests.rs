@@ -580,3 +580,27 @@ fn the_viewer_refuses_a_write_that_does_not_fit() {
     assert!(sent.iter().any(|item| matches!(item, Item::Element(element) if element.value == Some(Value::Integer(7)))), "{sent:?}");
     assert!(sent.iter().any(|item| matches!(item, Item::Command { command_number: glow::INVOKE, invocation: Some((_, values)), .. } if values == &[Value::Integer(1), Value::Integer(2)])), "{sent:?}");
 }
+
+/// With WBS_CONTROL_PEERS set, a consumer at an address that is not listed reads, and its set, connection and
+/// invocation change nothing, although CONTROL is on.
+#[test]
+fn an_unlisted_address_reads_and_does_not_write() {
+    let _writes_held = WRITES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    wbs_common::guard::set_control_peers(Some("192.0.2.10"));
+    let fake: &'static Fake = Box::leak(Box::new(Fake::new(true)));
+    let listener = crate::provider::bind(0, true).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || crate::provider::serve_callers(listener, fake, |_| Some("192.0.2.99".parse().unwrap())));
+    let mut consumer = ConsumerConnection::open(&address, Duration::from_secs(2)).unwrap();
+    consumer.get_directory(&[1, 2, 2]).unwrap();
+    until(&mut consumer, |connection_state| connection_state.tree.contains_key(&vec![1, 2, 2, 6]));
+    consumer.set(&[1, 2, 2, 6], Value::Integer(0)).unwrap();
+    consumer.connect(&[1, 3, 1], 2, &[2], glow::OPERATION_CONNECT).unwrap();
+    // The invocation is answered after the set and the connection were handled.
+    let id = consumer.invoke(&[1, 2, 2, 4, 5], &[Value::Text("{\"go\": 1}".into())]).unwrap();
+    until(&mut consumer, |connection_state| connection_state.results.contains_key(&id));
+    assert!(!consumer.results[&id].0);
+    assert!(fake.sets.lock().unwrap().is_empty());
+    assert!(fake.posts.lock().unwrap().is_empty());
+    wbs_common::guard::set_control_peers(None);
+}
