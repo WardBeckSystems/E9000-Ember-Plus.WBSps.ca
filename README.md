@@ -49,7 +49,7 @@ Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Bec
 **E9000 Ember+ Node**
 
 1. PUSH ADVERTISE until it lights: controllers see it.
-2. WATCH CONTROL lit (on by default): others may set values. PUSH it for read only.
+2. WATCH CONTROL lit: others may set values.
 3. TYPE a provider address in the box.
 4. PUSH ADD to open it.
 5. WATCH the port. The count shows who reads.
@@ -78,7 +78,8 @@ Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Bec
 
 The tab has four modules. EMBER+ NODE serves this Tap's tree to other equipment. EMBER+ PROVIDERS lists the trees that
 you can open. EMBER+ VIEWER shows the open tree. EMBER+ TEST checks it. To look at a tree, start at EMBER+ PROVIDERS:
-click a provider, then open its nodes in the viewer. Other equipment can only read until you push CONTROL.
+click a provider, then open its nodes in the viewer. CONTROL is on by default: other equipment can also write. Push CONTROL to make the tree read only.
+The Tap keeps your choice.
 
 ## Controls
 
@@ -149,7 +150,7 @@ POST /api/ember  {"control": bool} | {"advertise": bool} | {"add": "host:port"} 
 
 | Field | Contents |
 |---|---|
-| `transmit` | `tree`, `port`, `local_only`, `control`, `advertise`, `announced`, `consumers[]` (`peer`, `since`, `watched`, `requests`) |
+| `transmit` | `tree`, `port`, `serving`, `port_taken`, `local_only`, `control`, `advertise`, `announced`, `consumers[]` (`peer`, `since`, `watched`, `requests`) |
 | `receive` | `providers[]` (`addr`, `name`, `mine` / `heard` / `manual`), `manual`, `open` (`addr`, `state`, `error`, `elements`, `known`, `results`, `stats`) |
 | `test` | `addr`, `running`, `started`, `took_ms`, `verdict`, `elements`, `checks[]` (`name`, `grade`, `detail`) |
 | `events[]` | `t`, `msg` (max. 100) |
@@ -166,7 +167,7 @@ moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the 
 Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src)
 
 <details>
-<summary>187 public items</summary>
+<summary>203 public items</summary>
 
 | Public item | What it does |
 |---|---|
@@ -213,24 +214,30 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `fn relative_oid_of(bytes: &[u8]) -> Option<Vec<u32>>` (`ber`) | Reads RELATIVE-OID content (None when an arc is too large or cut). |
 | `enum BerError` (`ber`) | The reason why a read failed. |
 | `fn read(bytes: &[u8]) -> Result<(Tlv, &[u8]), BerError>` (`ber`) | Reads one TLV from the start of `bytes`. |
+| `const WRITE_TIMEOUT: Duration = Duration::from_secs(5)` (`connection`) | The longest time that one write can make no progress. |
 | `struct ConsumerConnection` (`connection`) | A consumer connection and what it learned. |
 | `fn address_of(typed: &str) -> String` (`connection`) | Gives "host:port" (the port 9000 when there is no port). |
 | `fn open(typed_address: &str, timeout: Duration) -> Result<ConsumerConnection, String>` (`connection`, `ConsumerConnection`) | Opens a TCP (Transmission Control Protocol) connection to `typed_address` in at most `timeout`. |
 | `fn keepalive(&mut self) -> Result<(), String>` (`connection`, `ConsumerConnection`) | Sends a keep-alive request and notes the time. |
+| `fn keepalive_overdue(&self, limit: Duration) -> bool` (`connection`, `ConsumerConnection`) | True when a keep-alive request is out and nothing at all came from the provider for `limit` since. |
 | `fn get_directory(&mut self, path: &[u32]) -> Result<(), String>` (`connection`, `ConsumerConnection`) | Sends GetDirectory on `path` (the root when empty). |
 | `fn subscribe(&mut self, path: &[u32], on: bool) -> Result<(), String>` (`connection`, `ConsumerConnection`) | Sends Subscribe or Unsubscribe on `path`. |
 | `fn set(&mut self, path: &[u32], value: Value) -> Result<(), String>` (`connection`, `ConsumerConnection`) | Sends a new value for the parameter at `path`. |
 | `fn connect(&mut self, path: &[u32], target: u32, sources: &[u32], operation: i64) -> Result<(), String>` (`connection`, `ConsumerConnection`) | Sends a connection change of the matrix at `path`. |
 | `fn invoke(&mut self, path: &[u32], arguments: &[Value]) -> Result<i32, String>` (`connection`, `ConsumerConnection`) | Invokes the function at `path`. |
 | `fn pump(&mut self, wait: Duration) -> Result<Vec<Element>, String>` (`connection`, `ConsumerConnection`) | Reads for at most `wait`. |
-| `fn unwalked(&self) -> Vec<Vec<u32>>` (`connection`, `ConsumerConnection`) | Gives the nodes (and matrices) known whose directory was not asked. |
+| `fn unwalked(&self) -> Vec<Vec<u32>>` (`connection`, `ConsumerConnection`) | Gives the nodes (and matrices) known whose directory was not asked, apart from the offline ones. |
+| `fn offline(&self, path: &[u32]) -> bool` (`connection`, `ConsumerConnection`) | True when the element at `path`, or a node above it, is offline. |
 | `const ROOT: u32 = 0` (`glow`) | The APPLICATION tag of a root. |
 | `const PARAMETER: u32 = 1` (`glow`) | The APPLICATION tag of a parameter. |
 | `const COMMAND: u32 = 2` (`glow`) | The APPLICATION tag of a command. |
 | `const NODE: u32 = 3` (`glow`) | The APPLICATION tag of a node. |
 | `const ELEMENT_COLLECTION: u32 = 4` (`glow`) | The APPLICATION tag of an element collection. |
+| `const STREAM_ENTRY: u32 = 5` (`glow`) | The APPLICATION tag of a stream entry. |
+| `const STREAM_COLLECTION: u32 = 6` (`glow`) | The APPLICATION tag of a stream collection. |
 | `const STRING_INTEGER_PAIR: u32 = 7` (`glow`) | The APPLICATION tag of a string integer pair. |
 | `const STRING_INTEGER_COLLECTION: u32 = 8` (`glow`) | The APPLICATION tag of a string integer collection. |
+| `const STREAM_DESCRIPTION: u32 = 12` (`glow`) | The APPLICATION tag of a stream description. |
 | `const QUALIFIED_PARAMETER: u32 = 9` (`glow`) | The APPLICATION tag of a qualified parameter. |
 | `const QUALIFIED_NODE: u32 = 10` (`glow`) | The APPLICATION tag of a qualified node. |
 | `const ROOT_ELEMENT_COLLECTION: u32 = 11` (`glow`) | The APPLICATION tag of a root element collection. |
@@ -245,6 +252,8 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `const TUPLE_ITEM: u32 = 21` (`glow`) | The APPLICATION tag of a tuple item. |
 | `const INVOCATION: u32 = 22` (`glow`) | The APPLICATION tag of an invocation. |
 | `const INVOCATION_RESULT: u32 = 23` (`glow`) | The APPLICATION tag of an invocation result. |
+| `const TEMPLATE: u32 = 24` (`glow`) | The APPLICATION tag of a template. |
+| `const QUALIFIED_TEMPLATE: u32 = 25` (`glow`) | The APPLICATION tag of a qualified template. |
 | `const SUBSCRIBE: i64 = 30` (`glow`) | The command subscribe. |
 | `const UNSUBSCRIBE: i64 = 31` (`glow`) | The command unsubscribe. |
 | `const GET_DIRECTORY: i64 = 32` (`glow`) | The command get directory. |
@@ -256,6 +265,7 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `const TYPE_TRIGGER: i64 = 5` (`glow`) | The parameter type trigger. |
 | `const TYPE_ENUM: i64 = 6` (`glow`) | The parameter type enum. |
 | `const TYPE_OCTETS: i64 = 7` (`glow`) | The parameter type octets. |
+| `fn type_name(parameter_type: i64) -> &'static str` (`glow`) | Gives the name of a parameter type. |
 | `const ACCESS_READ: i64 = 1` (`glow`) | The access read. |
 | `const ACCESS_WRITE: i64 = 2` (`glow`) | The access write. |
 | `const ACCESS_READ_WRITE: i64 = 3` (`glow`) | The access read write. |
@@ -274,6 +284,7 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `enum Kind` (`glow`) | The kind of an element. |
 | `fn name(self) -> &'static str` (`glow`, `Kind`) | Gives the name of the kind ("node" …). |
 | `struct Connection` (`glow`) | One matrix connection: a target, its sources, the operation and the disposition. |
+| `enum ParametersLocation` (`glow`) | Where a matrix keeps the parameters of its targets, sources and connections (Glow ParametersLocation). |
 | `struct Element` (`glow`) | One element: all the fields that a kind can carry (the others stay None). |
 | `fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element` (`glow`, `Element`) | Gives an element with an identifier and no other fields. |
 | `fn bare(kind: Kind, path: Vec<u32>) -> Element` (`glow`, `Element`) | Gives an element with no identifier. |
@@ -287,8 +298,12 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `fn command(path: &[u32], kind: Kind, command_number: i64, invocation: Option<(i32, &[Value])>) -> Vec<u8>` (`glow`) | Gives a command on the element at `path` (the root when empty), of `kind`. |
 | `fn connect(path: &[u32], target: u32, sources: &[u32], operation: i64) -> Vec<u8>` (`glow`) | Gives a matrix connection change: `target` gets `sources` by `operation`. |
 | `fn invocation_result(id: i32, success: bool, result: &[Value]) -> Vec<u8>` (`glow`) | Gives an InvocationResult. |
+| `fn streams(entries: &[(i64, Value)]) -> Vec<u8>` (`glow`) | Gives a Glow message with a StreamCollection of (stream identifier, value). |
+| `fn stream_size(format: i64) -> Option<usize>` (`glow`) | Gives the number of bytes of a value in a StreamFormat (None: not a format of the DTD). |
+| `fn stream_value(format: i64, offset: i64, octets: &[u8]) -> Option<Value>` (`glow`) | Reads the value of a StreamFormat at `offset` of an octet stream entry (None: unknown format, or past the end). |
 | `enum Item` (`glow`) | One item that a Glow message held. |
-| `fn decode(bytes: &[u8]) -> Result<Vec<Item>, String>` (`glow`) | Reads a Glow message into items, each element with its whole path. |
+| `struct Decoded` (`glow`) | What a Glow message held: the items that could be read, and a warning for each part that was skipped. |
+| `fn decode(bytes: &[u8]) -> Result<Decoded, String>` (`glow`) | Reads a Glow message into items, each element with its whole path. |
 | `fn plug()` (`plugin`) | Registers the plugin with the host. |
 | `struct Client` (`provider`) | One connected consumer. |
 | `fn broadcast(changed_elements: &[Element])` (`provider`) | Sends `changed_elements` to each consumer. |
@@ -309,6 +324,7 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `const FLAG_EMPTY: u8 = 0x20` (`s101`) | The flag of an empty packet. |
 | `const DTD_GLOW: u8 = 0x01` (`s101`) | The DTD number of Glow. |
 | `const GLOW_VERSION: [u8; 2] = [0x32, 0x02]` (`s101`) | Glow DTD 2.50 (minor, major), as the application bytes give it. |
+| `const MAXIMUM_MESSAGE: usize = 16 << 20` (`s101`) | The largest number of payload bytes of one message (its packets joined). |
 | `const PACKET: usize = 1024` (`s101`) | The payload bytes in one packet. |
 | `fn frame_checksum(bytes: &[u8]) -> u16` (`s101`) | Gives the CRC-16 (CCITT (International Telegraph and Telephone Consultative Committee), reflected, inverted) of a frame body. |
 | `fn frame(body: &[u8]) -> Vec<u8>` (`s101`) | Gives one frame around `body` (slot … payload, not escaped). |
@@ -345,6 +361,7 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `enum Ask` (`viewer`) | A write that the face asks for: a set, a connection change or an invocation. |
 | `fn parse_path(text: &str) -> Option<Vec<u32>>` (`viewer`) | Reads a path "1.2.3" or "1/2/3" (empty: the root; None: not numbers). |
 | `fn want(typed_address: &str, expand: &[Vec<u32>])` (`viewer`) | Opens `typed_address` (a new viewer thread when it is another provider) and walks the `expand` paths. |
+| `fn keep(typed_address: &str)` (`viewer`) | Keeps `typed_address` open (with the paths that it has open) for a write. |
 | `fn ask(request: Ask) -> Result<(), String>` (`viewer`) | Sends a write to the viewer thread. |
 | `fn status(typed_address: Option<&str>) -> JsonValue` (`viewer`) | Gives the open provider for GET /api/ember: the elements under the root and under each expanded node. |
 | `fn facts() -> (bool, usize)` (`viewer`) | Gives (a provider is live, the number of elements known). |
@@ -394,7 +411,7 @@ let wire = ember_frames(&elements(&[gain])).concat(); // send these bytes over T
 
 for message in Decoder::default().push(&wire) {
     let Message::Ember(payload) = message else { continue };
-    let Item::Element(element) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
+    let Item::Element(element) = &decode(&payload).unwrap().items[0] else { panic!("not an element") };
     assert_eq!((element.path.as_slice(), &element.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
 }
 ```
@@ -411,27 +428,11 @@ npm install && npx vite
 ```
 <!-- /made:build -->
 
-The crate is a member of the Tap's workspace. In a crate of that workspace:
+The crate is a member of the Tap's workspace. In a crate of that workspace, add this line. The example above then
+builds there.
 
 ```toml
 wbs-ember.workspace = true
-```
-
-This example writes one parameter as Ember+ bytes and reads it back:
-
-```rust
-use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
-use wbs_ember::s101::{ember_frames, Decoder, Msg};
-
-let mut gain = Element::new(Kind::Parameter, vec![1, 2, 3], "gain").described("Gain in dB");
-gain.value = Some(Value::Real(-6.0));
-let wire: Vec<u8> = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP
-
-for msg in Decoder::default().push(&wire) {
-    let Msg::Ember(payload) = msg else { continue };
-    let Item::Element(e) = &decode(&payload).unwrap()[0] else { panic!("not an element") };
-    assert_eq!((e.path.as_slice(), &e.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
-}
 ```
 
 Build and test it in the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
@@ -464,6 +465,15 @@ The tests and the procedure by hand: [TEST.md](TEST.md). From the XTM's folder:
 node tools/module-test.mjs Ember-Plus.WBSps.ca
 ```
 <!-- /made:test -->
+
+## MIDI 2.0
+
+The draft profile is in [`midi/README.md`](midi/README.md) and `midi/profile.json` (plugin `ember`). It publishes no parameter.
+Both files are generated: do not edit them by hand.
+
+## Install
+
+The Audio Tap includes the plugin, and the XTM includes the face. There is no separate install step.
 
 ## Transmitter: the WBS Ember tree
 
