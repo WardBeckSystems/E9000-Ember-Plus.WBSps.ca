@@ -19,6 +19,7 @@
 import { ShownTimer } from '../../src/modules/visible-loop';
 import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { tapBase } from '../../src/core/tap-base';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
 /** The address of the Tap. Why: the Tap runs Ember+ and its API (Application Programming Interface). */
 const DAEMON = tapBase();
@@ -29,9 +30,6 @@ const TYPES = ['null', 'integer', 'real', 'string', 'boolean', 'trigger', 'enum'
 /** The names of the Glow access values, by number. Why: the fields show the access by name. */
 const ACCESS = ['none', 'read', 'write', 'read/write'];
 
-/** Escapes text for HTML (HyperText Markup Language). Why: names and values come from the network and go into innerHTML. */
-const escapeHtml = (value: unknown) =>
-  String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** Gives a path as "1.2.3". Why: the API and the data attributes use paths so. */
 const dot = (path: number[]) => path.join('.');
 /** Gives a value as short text (JSON (JavaScript Object Notation) text in one line, — for none). Why: API blocks hold JSON text. */
@@ -274,9 +272,9 @@ export class EmberView {
     const rows = (receive.providers ?? []).map((provider: any) => {
       const selected = this.address === provider.addr;
       const live = selected && open?.state === 'live';
-      const removeButton = provider.manual ? `<button type="button" class="dv-x" data-em-rm="${escapeHtml(provider.addr)}" aria-label="Forget ${escapeHtml(provider.addr)}">×</button>` : '';
-      return `<div class="dv-row${selected ? ' dv-open' : ''}${live ? ' dv-live' : ''}" data-em-open="${escapeHtml(provider.addr)}" title="${escapeHtml(provider.addr)}"><span class="dv-strip">
-        <span class="dv-name">${escapeHtml(provider.name)}</span>${removeButton}<span class="dv-sub">${escapeHtml(provider.addr)}</span></span>${KEY}</div>`;
+      const removeButton = provider.manual ? `<button type="button" class="dv-x" data-em-rm="${escapeMarkup(provider.addr)}" aria-label="Forget ${escapeMarkup(provider.addr)}">×</button>` : '';
+      return `<div class="dv-row${selected ? ' dv-open' : ''}${live ? ' dv-live' : ''}" data-em-open="${escapeMarkup(provider.addr)}" title="${escapeMarkup(provider.addr)}"><span class="dv-strip">
+        <span class="dv-name">${escapeMarkup(provider.name)}</span>${removeButton}<span class="dv-sub">${escapeMarkup(provider.addr)}</span></span>${KEY}</div>`;
     });
     this.host.querySelector('[data-em-list]')!.innerHTML = this.rowModules('EMBER+ PROVIDERS', rows, 'Listening…');
 
@@ -293,7 +291,7 @@ export class EmberView {
     const name = (receive.providers ?? []).find((provider: any) => provider.addr === this.address)?.name ?? this.address;
     const state = open?.state ?? 'connecting';
     this.foot(title, state === 'live' ? String(name).split(' · ')[0] : `${name} · ${String(state).toUpperCase()}`);
-    if (open?.error) { tree.innerHTML = `<div class="dv-err">${escapeHtml(open.error)}</div>`; properties.innerHTML = ''; return; }
+    if (open?.error) { tree.innerHTML = `<div class="dv-err">${escapeMarkup(open.error)}</div>`; properties.innerHTML = ''; return; }
     // The tree in order: each element after its parent.
     const all: any[] = (open?.elements ?? []).slice().sort((first: any, second: any) => {
       for (let index = 0; index < Math.min(first.path.length, second.path.length); index++) if (first.path[index] !== second.path[index]) return first.path[index] - second.path[index];
@@ -303,9 +301,9 @@ export class EmberView {
     tree.innerHTML = all.map((element) => {
       const path = dot(element.path), isNode = element.kind === 'node';
       const caret = isNode ? (this.expand.has(path) ? '▾' : '▸') : mark[element.kind] ?? '';
-      const valueHtml = element.kind === 'parameter' ? `<span class="em-val">${escapeHtml(this.valueText(element))}</span>` : '';
-      return `<div class="em-el em-k-${element.kind}${path === this.pick ? ' em-on' : ''}" data-em-path="${path}" style="--em-depth:${element.path.length - 1}" title="${escapeHtml(`${path} · ${element.kind}${element.description ? ` · ${element.description}` : ''}`)}">
-        <span class="em-caret">${caret}</span><span class="em-id">${escapeHtml(element.identifier ?? `#${element.path.at(-1)}`)}</span>${valueHtml}</div>`;
+      const valueHtml = element.kind === 'parameter' ? `<span class="em-val">${escapeMarkup(this.valueText(element))}</span>` : '';
+      return `<div class="em-el em-k-${element.kind}${path === this.pick ? ' em-on' : ''}" data-em-path="${path}" style="--em-depth:${element.path.length - 1}" title="${escapeMarkup(`${path} · ${element.kind}${element.description ? ` · ${element.description}` : ''}`)}">
+        <span class="em-caret">${caret}</span><span class="em-id">${escapeMarkup(element.identifier ?? `#${element.path.at(-1)}`)}</span>${valueHtml}</div>`;
     }).join('') || '<div class="em-hint">Walking…</div>';
     properties.innerHTML = this.renderProperties(this.at(this.pick), open);
   }
@@ -344,8 +342,8 @@ export class EmberView {
     if (!test) { this.foot(verdict, 'EMBER+ TEST'); box.innerHTML = '<div class="em-hint">TEST walks the open provider (or this TAP\'s tree) whole and checks it</div>'; return; }
     this.foot(verdict, test.running ? 'EMBER+ TESTING…' : `EMBER+ TEST · ${String(test.verdict).toUpperCase()}`);
     verdict.title = test.addr;
-    box.innerHTML = `<div class="em-head">${escapeHtml(test.addr)}${test.running ? '' : ` · ${test.elements} elements · ${test.took_ms} ms`}</div>` + (test.checks ?? []).map((check: any) =>
-      `<div class="em-check em-g-${check.grade}" title="${escapeHtml(check.detail)}"><span class="em-lamp" aria-label="${check.grade}"></span><span class="em-cname">${escapeHtml(check.name)}</span><span class="em-detail">${escapeHtml(check.detail)}</span></div>`).join('');
+    box.innerHTML = `<div class="em-head">${escapeMarkup(test.addr)}${test.running ? '' : ` · ${test.elements} elements · ${test.took_ms} ms`}</div>` + (test.checks ?? []).map((check: any) =>
+      `<div class="em-check em-g-${check.grade}" title="${escapeMarkup(check.detail)}"><span class="em-lamp" aria-label="${check.grade}"></span><span class="em-cname">${escapeMarkup(check.name)}</span><span class="em-detail">${escapeMarkup(check.detail)}</span></div>`).join('');
   }
 
   /** Gives the fields of the picked element, with the tools to set, invoke or connect it. Why: the viewer's right side. */
@@ -357,9 +355,9 @@ export class EmberView {
     if (element.kind === 'parameter') {
       const writable = element.access === 2 || element.access === 3;
       const valueHtml = this.editing && writable
-        ? (element.enum ? `<select class="em-edit" aria-label="${escapeHtml(element.identifier)}">${element.enum.map((entry: any) => `<option value="${entry[1]}"${entry[1] === element.value ? ' selected' : ''}>${escapeHtml(entry[0])}</option>`).join('')}</select>`
-          : `<input class="em-edit" value="${escapeHtml(this.scaled(element, element.value) ?? '')}" aria-label="${escapeHtml(element.identifier)}">`)
-        : `<span class="em-v">${escapeHtml(this.valueText(element))}</span>`;
+        ? (element.enum ? `<select class="em-edit" aria-label="${escapeMarkup(element.identifier)}">${element.enum.map((entry: any) => `<option value="${entry[1]}"${entry[1] === element.value ? ' selected' : ''}>${escapeMarkup(entry[0])}</option>`).join('')}</select>`
+          : `<input class="em-edit" value="${escapeMarkup(this.scaled(element, element.value) ?? '')}" aria-label="${escapeMarkup(element.identifier)}">`)
+        : `<span class="em-v">${escapeMarkup(this.valueText(element))}</span>`;
       tools = `<div class="em-prop${writable ? ' em-rw' : ''}"${writable ? ' data-em-set' : ''} title="${writable ? 'click to set' : 'read only'}"><span class="em-pname">value</span>${valueHtml}</div>`;
       rows.push(['type', TYPES[element.type] ?? String(element.type ?? '—')], ['access', ACCESS[element.access] ?? '—']);
       const shown = (raw: unknown) => show(this.scaled(element, raw));
@@ -372,7 +370,7 @@ export class EmberView {
       if (refused) rows.push(['refused', refused.result.map(show).join(', ')]);
       if (element.streamIdentifier !== undefined) rows.push(['stream', `${element.streamIdentifier}${element.streamDescriptor ? ` · format ${element.streamDescriptor.format} at byte ${element.streamDescriptor.offset}` : ''}`]);
     } else if (element.kind === 'function') {
-      const argumentInputs = (element.arguments ?? []).map((argument: any) => `<input data-em-arg placeholder="${escapeHtml(argument.name)} (${TYPES[argument.type] ?? argument.type})" aria-label="${escapeHtml(argument.name)}">`).join('');
+      const argumentInputs = (element.arguments ?? []).map((argument: any) => `<input data-em-arg placeholder="${escapeMarkup(argument.name)} (${TYPES[argument.type] ?? argument.type})" aria-label="${escapeMarkup(argument.name)}">`).join('');
       tools = `<div class="dv-add">${argumentInputs}<div class="dv-add-row"><button type="button" class="wbs-key dv-btn" data-em-act="invoke">INVOKE</button></div></div>`;
       const lastResult = (this.reply?.receive?.open?.results ?? []).filter((result: any) => result.path === dot(element.path)).at(-1);
       if (lastResult) rows.push(['result', `${lastResult.success ? 'OK' : 'FAILED'} · ${lastResult.result.map(show).join(', ')}`]);
@@ -384,7 +382,7 @@ export class EmberView {
     }
     if (element.schemaIdentifiers) rows.push(['schema', element.schemaIdentifiers.split('\n').join(', ')]);
     if (element.templateReference) rows.push(['template', dot(element.templateReference)]);
-    return `${tools}${rows.map(([fieldName, fieldValue]) => `<div class="em-prop"><span class="em-pname">${escapeHtml(fieldName)}</span><span class="em-v">${escapeHtml(fieldValue)}</span></div>`).join('')}<div class="em-msg" data-em-msg></div>`;
+    return `${tools}${rows.map(([fieldName, fieldValue]) => `<div class="em-prop"><span class="em-pname">${escapeMarkup(fieldName)}</span><span class="em-v">${escapeMarkup(fieldValue)}</span></div>`).join('')}<div class="em-msg" data-em-msg></div>`;
   }
 
   /**
@@ -401,20 +399,20 @@ export class EmberView {
     const on = new Set<string>();
     (matrix.connections ?? []).forEach((connection: any) => (connection.sources ?? []).forEach((source: number) => on.add(`${connection.target}:${source}`)));
     if (targets.length * sources.length <= 2500) {
-      const head = sources.map((source) => `<th title="${escapeHtml(name(2, source))}"><span>${escapeHtml(name(2, source))}</span></th>`).join('');
-      const body = targets.map((target) => `<tr><th title="${escapeHtml(name(1, target))}">${escapeHtml(name(1, target))}</th>${sources.map((source) => {
+      const head = sources.map((source) => `<th title="${escapeMarkup(name(2, source))}"><span>${escapeMarkup(name(2, source))}</span></th>`).join('');
+      const body = targets.map((target) => `<tr><th title="${escapeMarkup(name(1, target))}">${escapeMarkup(name(1, target))}</th>${sources.map((source) => {
         const crosspointKey = `${target}:${source}`;
-        return `<td class="${on.has(crosspointKey) ? 'em-xp-on' : ''}" data-em-xp="${crosspointKey}" title="${escapeHtml(`${name(1, target)} ← ${name(2, source)}`)}"></td>`;
+        return `<td class="${on.has(crosspointKey) ? 'em-xp-on' : ''}" data-em-xp="${crosspointKey}" title="${escapeMarkup(`${name(1, target)} ← ${name(2, source)}`)}"></td>`;
       }).join('')}</tr>`).join('');
       return `<div class="em-grid"><table><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
     }
-    const options = (side: 1 | 2, list: number[]) => list.map((number) => `<option value="${number}">${escapeHtml(name(side, number))}</option>`).join('');
+    const options = (side: 1 | 2, list: number[]) => list.map((number) => `<option value="${number}">${escapeMarkup(name(side, number))}</option>`).join('');
     const bar = `<div class="em-xbar"><select data-em-xt aria-label="Target">${options(1, targets)}</select><select data-em-xs aria-label="Source">${options(2, sources)}</select>
       <button type="button" class="wbs-key dv-btn" data-em-act="xconnect">CONNECT</button></div>`;
     const rows = targets.map((target) => {
       const got = (matrix.connections ?? []).find((connection: any) => connection.target === target)?.sources ?? [];
-      return `<div class="em-xrow${got.length ? ' em-xrow-on' : ''}"><span class="em-xt">${escapeHtml(name(1, target))}</span><span class="em-xs">${got.length
-        ? got.map((source: number) => `<span class="em-xchip">${escapeHtml(name(2, source))}<button type="button" class="dv-x" data-em-xp="${target}:${source}" aria-label="Disconnect ${escapeHtml(name(2, source))}">×</button></span>`).join('')
+      return `<div class="em-xrow${got.length ? ' em-xrow-on' : ''}"><span class="em-xt">${escapeMarkup(name(1, target))}</span><span class="em-xs">${got.length
+        ? got.map((source: number) => `<span class="em-xchip">${escapeMarkup(name(2, source))}<button type="button" class="dv-x" data-em-xp="${target}:${source}" aria-label="Disconnect ${escapeMarkup(name(2, source))}">×</button></span>`).join('')
         : '—'}</span></div>`;
     }).join('');
     return `${bar}<div class="em-xlist">${rows}</div>`;
