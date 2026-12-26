@@ -481,6 +481,27 @@ impl<'a> Tree<'a> {
         Ok(vec![self.element(path).ok_or("gone")?])
     }
 
+    /// Gives the path of the hold-to-talk key (a momentary parameter) at `path`, or None.
+    ///
+    /// Why: the provider releases such a key when the connection that holds it closes.
+    pub fn momentary_key(&self, path: &[u32]) -> Option<String> {
+        let [1, 2, module_number, oid] = path else { return None };
+        let module = self.module(*module_number)?;
+        let device = self.device(&module);
+        let object = device.objs.get(oid).filter(|candidate| Self::object_clean(candidate))?;
+        let ObjectKind::Param(parameter) = &object.kind else { return None };
+        parameter.momentary.then(|| parameter.path.clone())
+    }
+
+    /// Releases the momentary key `key` at `path`. It gives the element as it is after. CONTROL is not asked.
+    ///
+    /// Why: a key that a consumer holds must close also when CONTROL went off while it was held.
+    pub fn release(&self, key: &str, path: &[u32]) -> Wrote {
+        self.source.parameter_set(key, &json!(false))?;
+        self.reads.borrow_mut().clear();
+        Ok(vec![self.element(path).ok_or("gone")?])
+    }
+
     /// Changes the router's connections for a consumer (absolute, connect, disconnect). Gives the new matrix.
     ///
     /// Why: a consumer changes crosspoints. Errors: CONTROL off, an unknown target or source.
@@ -573,12 +594,14 @@ pub mod tests {
         pub posts: Mutex<Vec<(String, JsonValue)>>,
         pub sets: Mutex<Vec<(String, JsonValue)>>,
         pub routes: Mutex<BTreeMap<u32, Vec<String>>>,
+        /// True adds the module "zcoms" (sorted last): a hold-to-talk key at 1.2.3.4 and a latched key at 1.2.3.5.
+        pub talk: bool,
     }
 
     impl Fake {
         /// Gives a fake with CONTROL `control`. Why: the tests check both states.
         pub fn new(control: bool) -> Fake {
-            Fake { control, posts: Mutex::new(Vec::new()), sets: Mutex::new(Vec::new()), routes: Mutex::new(BTreeMap::from([(1, vec!["wbs-flow-ref-tone".to_string()]), (2, vec![])])) }
+            Fake { control, posts: Mutex::new(Vec::new()), sets: Mutex::new(Vec::new()), routes: Mutex::new(BTreeMap::from([(1, vec!["wbs-flow-ref-tone".to_string()]), (2, vec![])])), talk: false }
         }
     }
 
@@ -588,7 +611,7 @@ pub mod tests {
             let module_of = |name: &str, endpoints: Vec<(String, bool, bool)>, parameters: Vec<Param>| Module {
                 name: name.into(), uuid: format!("uuid-{name}"), serial: "s".into(), version: "1".into(), href: format!("ws://h:9014/x-nmos/ncp/v1.0/{name}"), endpoints, parameters,
             };
-            let all = vec![
+            let mut all = vec![
                 module_of("timer", vec![("/api/timer".into(), true, true)], vec![
                     Param::number("timer", "timer/a/level", "UDT-A · LEVEL", -20.0, 10.0, "dB", 0.5).read("/api/timer", "/level").write("/api/timer", r#"{"level": $v}"#),
                     Param::options("timer", "timer/a/mode", "UDT-A · MODE", &["UP", "DOWN", "CBC-MODE"]).read("/api/timer", "/mode").write("/api/timer", r#"{"mode": $v}"#),
@@ -598,6 +621,12 @@ pub mod tests {
                 module_of("cbc", vec![("/api/cbc".into(), true, false)], vec![]),
                 module_of("anc", vec![("/api/anc".into(), true, false), ("/api/anc/cbc".into(), true, false)], vec![]),
             ];
+            if self.talk {
+                all.push(module_of("zcoms", vec![], vec![
+                    Param::boolean("zcoms", "zcoms/talkback", "TALKBACK").write("/api/zcoms", r#"{"talkback": $v}"#).momentary(),
+                    Param::boolean("zcoms", "zcoms/mic", "MIC ON").write("/api/zcoms", r#"{"mic": $v}"#),
+                ]));
+            }
             Arc::new(sorted_clean(all))
         }
         fn get(&self, path: &str, query: &str) -> Option<Result<JsonValue, String>> {

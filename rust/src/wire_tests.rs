@@ -97,6 +97,112 @@ fn until(consumer: &mut ConsumerConnection, what: impl Fn(&ConsumerConnection) -
     }
 }
 
+/// Held by the tests of the hold-to-talk keys. Why: the holds are one list for the process, and each test has its own
+/// fake with the same key.
+static TALK: Mutex<()> = Mutex::new(());
+
+/// The hold-to-talk key and the latched key of the fake's module "zcoms".
+const TALKBACK: [u32; 4] = [1, 2, 3, 4];
+const MICROPHONE: [u32; 4] = [1, 2, 3, 5];
+
+/// Serves a fake with the hold-to-talk key. Why: the tests of that key.
+fn serve_talk() -> (String, &'static Fake) {
+    let fake: &'static Fake = Box::leak(Box::new(Fake { talk: true, ..Fake::new(true) }));
+    let listener = crate::provider::bind(0, true).unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || crate::provider::serve(listener, fake));
+    (address, fake)
+}
+
+/// Opens a consumer that has read the module "zcoms". Why: a consumer asks before it writes.
+fn talker(address: &str) -> ConsumerConnection {
+    let mut consumer = ConsumerConnection::open(address, Duration::from_secs(2)).unwrap();
+    consumer.get_directory(&[1, 2, 3]).unwrap();
+    until(&mut consumer, |connection_state| connection_state.tree.contains_key(MICROPHONE.as_slice()));
+    consumer
+}
+
+/// The values that the fake got for `key`, in order. Why: a press is true, a release false.
+fn written(fake: &Fake, key: &str) -> Vec<bool> {
+    fake.sets.lock().unwrap().iter().filter(|(path, _)| path == key).map(|(_, value)| value.as_bool().unwrap()).collect()
+}
+
+/// Waits until the fake got `expected` for `key`, at most `limit`. Why: the provider writes on its own thread.
+fn wait_written(fake: &Fake, key: &str, expected: &[bool], limit: Duration) {
+    let started = Instant::now();
+    while written(fake, key) != expected {
+        assert!(started.elapsed() < limit, "{key}: {:?}, expected {expected:?}", written(fake, key));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A connection that closes while TALKBACK is held releases the key. The latched `MIC ON` stays as it was set.
+#[test]
+fn a_closed_connection_releases_the_held_talk_key() {
+    let _talk_held = TALK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, fake) = serve_talk();
+    let mut consumer = talker(&address);
+    consumer.set(&MICROPHONE, Value::Boolean(true)).unwrap();
+    consumer.set(&TALKBACK, Value::Boolean(true)).unwrap();
+    wait_written(fake, "zcoms/talkback", &[true], Duration::from_secs(5));
+    drop(consumer);
+    wait_written(fake, "zcoms/talkback", &[true, false], Duration::from_secs(2));
+    assert_eq!(written(fake, "zcoms/mic"), [true], "a latched key is not released");
+
+    // A key that the consumer released itself is not written again when it closes.
+    let (address, fake) = serve_talk();
+    let mut consumer = talker(&address);
+    consumer.set(&TALKBACK, Value::Boolean(true)).unwrap();
+    consumer.set(&TALKBACK, Value::Boolean(false)).unwrap();
+    wait_written(fake, "zcoms/talkback", &[true, false], Duration::from_secs(5));
+    drop(consumer);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(written(fake, "zcoms/talkback"), [true, false]);
+}
+
+/// A key that two consumers hold stays on until the last of them goes. A consumer that answers keep-alives holds its
+/// key for longer than the silence limit.
+#[test]
+fn a_key_held_by_two_is_released_by_the_last() {
+    let _talk_held = TALK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, fake) = serve_talk();
+    let mut first = talker(&address);
+    first.set(&TALKBACK, Value::Boolean(true)).unwrap();
+    wait_written(fake, "zcoms/talkback", &[true], Duration::from_secs(5));
+    let mut second = talker(&address);
+    second.set(&TALKBACK, Value::Boolean(true)).unwrap();
+    wait_written(fake, "zcoms/talkback", &[true, true], Duration::from_secs(5));
+    drop(first);
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(5) {
+        second.pump(Duration::from_millis(50)).expect("a consumer that answers keep-alives is not closed");
+    }
+    assert_eq!(written(fake, "zcoms/talkback"), [true, true], "the second consumer still holds it");
+    drop(second);
+    wait_written(fake, "zcoms/talkback", &[true, true, false], Duration::from_secs(2));
+}
+
+/// A link that drops sends no close: a consumer that holds a key and answers no keep-alive is closed, and the key
+/// released.
+#[test]
+fn a_silent_holder_is_closed_and_its_key_released() {
+    use std::io::{Read, Write};
+    let _talk_held = TALK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (address, fake) = serve_talk();
+    let mut press = Element::new(Kind::Parameter, TALKBACK.to_vec(), "");
+    press.value = Some(Value::Boolean(true));
+    let mut stream = std::net::TcpStream::connect(&address).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    for frame in crate::s101::ember_frames(&glow::elements(&[press])) {
+        stream.write_all(&frame).unwrap();
+    }
+    wait_written(fake, "zcoms/talkback", &[true], Duration::from_secs(5));
+    // The socket stays open and says nothing more.
+    wait_written(fake, "zcoms/talkback", &[true, false], Duration::from_secs(6));
+    let outcome = stream.read_to_end(&mut Vec::new());
+    assert!(outcome.is_ok() || outcome.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::ConnectionReset), "closed: {outcome:?}");
+}
+
 /// Checks that a consumer can set, connect and invoke only while CONTROL is on.
 #[test]
 fn a_consumer_sets_connects_and_invokes_under_control_only() {

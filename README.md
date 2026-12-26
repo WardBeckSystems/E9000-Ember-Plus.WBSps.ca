@@ -500,6 +500,10 @@ this machine only (127.0.0.1). The provider builds the tree from the Tap as it i
   connected. It sends only what changed. A write goes to each consumer at once.
 - **CONTROL** is on by default (a choice saved in `ember.json` wins). While it is off, a set gets the value as it is, an invocation fails, and a
   connection is refused. While it is on, each write goes through the module's own POST.
+- **Hold-to-talk keys** (a momentary parameter, such as a COMS TALK key) are released when the connection that pressed
+  one closes, unless another consumer holds it too. While a consumer holds one, the provider sends it a keep-alive
+  request each second and closes it after 3 seconds of silence, so that a dropped link leaves no microphone open. A
+  consumer can release its own key also with CONTROL off.
 - The tree leaves out each module, path, label and value with one broadcaster's name (user, 2026-12-12: "BE SURE to
   not use the name CBC in this transmitter and ember receiver"; `tree::clean`, `tree::scrub`). A test walks the
   whole tree and checks that.

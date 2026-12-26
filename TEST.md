@@ -40,6 +40,8 @@ The command uses [test/module-test.json](test/module-test.json). It checks these
 - Writes: refused with CONTROL off; parameters, enums, crosspoints and functions with CONTROL on.
 - Over a socket: the tester passes the tree and finds a tree that is not correct; a consumer's set, connect and
   invoke.
+- Hold-to-talk keys: a closed connection releases the key, a key that two consumers hold is released by the last,
+  and a silent consumer is closed after 3 seconds and its key released. A latched key is not touched.
 
 To test a live provider (WBS_EMBER_TEST_ADDR, default 127.0.0.1:9000), run `cargo test -p wbs-ember -- --ignored`.
 
