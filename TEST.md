@@ -62,3 +62,11 @@ To test a live provider (WBS_EMBER_TEST_ADDR, default 127.0.0.1:9000), run `carg
    same tree.
 
 Last test by hand: not recorded.
+
+## Test this repository alone
+
+A clone of this repository is enough: the shared crates come from git.
+
+```sh
+cargo test --locked --manifest-path rust/Cargo.toml
+```
