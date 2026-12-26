@@ -1,0 +1,126 @@
+{
+ "format": 1,
+ "units": {
+  "api": {
+   "format": 1,
+   "unit": "api",
+   "status": "skipped",
+   "why": "--no-api",
+   "date": "2026-12-26T13:33:34Z",
+   "fingerprint": "67ca466ed6ce9970b0feecda9fd0b7d423f92f45269485e0947bfc99f1c2d96b",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "8073ea9af5dccaa90d969acfcc9d290a4a25747a",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "3774d92e1ab6"
+  },
+  "checks": {
+   "format": 1,
+   "unit": "checks",
+   "status": "skipped",
+   "why": "none listed",
+   "date": "2026-12-26T13:33:34Z",
+   "fingerprint": "67ca466ed6ce9970b0feecda9fd0b7d423f92f45269485e0947bfc99f1c2d96b",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "8073ea9af5dccaa90d969acfcc9d290a4a25747a",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "3774d92e1ab6"
+  },
+  "golden": {
+   "format": 1,
+   "unit": "golden",
+   "status": "pass",
+   "why": "1 view(s) as stored",
+   "date": "2026-12-26T13:33:34Z",
+   "fingerprint": "67ca466ed6ce9970b0feecda9fd0b7d423f92f45269485e0947bfc99f1c2d96b",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "8073ea9af5dccaa90d969acfcc9d290a4a25747a",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "3774d92e1ab6"
+  },
+  "links": {
+   "format": 1,
+   "unit": "links",
+   "status": "pass",
+   "why": "3 pages, 19 links, external skipped",
+   "date": "2026-12-26T13:33:34Z",
+   "fingerprint": "67ca466ed6ce9970b0feecda9fd0b7d423f92f45269485e0947bfc99f1c2d96b",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "8073ea9af5dccaa90d969acfcc9d290a4a25747a",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "3774d92e1ab6"
+  },
+  "rust": {
+   "format": 1,
+   "unit": "rust",
+   "status": "skipped",
+   "why": "--no-rust",
+   "date": "2026-12-26T13:33:34Z",
+   "fingerprint": "67ca466ed6ce9970b0feecda9fd0b7d423f92f45269485e0947bfc99f1c2d96b",
+   "shellCommit": "ec40e7198b19f5bf802d6b33c4d6a165d9fa4ced",
+   "moduleCommit": "8073ea9af5dccaa90d969acfcc9d290a4a25747a",
+   "tools": {
+    "node": "24.11",
+    "chrome": "159",
+    "vite": "8.3.8"
+   },
+   "dependencies": "3774d92e1ab6"
+  }
+ },
+ "sets": {
+  "3774d92e1ab6": [
+   "Ember-Plus.WBSps.ca/.github/workflows/links.yml",
+   "Ember-Plus.WBSps.ca/LICENSE",
+   "Ember-Plus.WBSps.ca/NOTICE",
+   "Ember-Plus.WBSps.ca/README.md",
+   "Ember-Plus.WBSps.ca/TEST.md",
+   "Ember-Plus.WBSps.ca/docs/bucket.png",
+   "Ember-Plus.WBSps.ca/docs/front-e9000-ember-providers.png",
+   "Ember-Plus.WBSps.ca/docs/front-e9000-ember-test.png",
+   "Ember-Plus.WBSps.ca/docs/front-e9000-ember-viewer.png",
+   "Ember-Plus.WBSps.ca/docs/front.png",
+   "Ember-Plus.WBSps.ca/docs/pcb.png",
+   "Ember-Plus.WBSps.ca/midi/README.md",
+   "Ember-Plus.WBSps.ca/midi/profile.json",
+   "Ember-Plus.WBSps.ca/module-interface.json",
+   "Ember-Plus.WBSps.ca/module.json",
+   "Ember-Plus.WBSps.ca/rust/Cargo.toml",
+   "Ember-Plus.WBSps.ca/rust/build.rs",
+   "Ember-Plus.WBSps.ca/rust/src/ber.rs",
+   "Ember-Plus.WBSps.ca/rust/src/bonjour.rs",
+   "Ember-Plus.WBSps.ca/rust/src/connection.rs",
+   "Ember-Plus.WBSps.ca/rust/src/glow.rs",
+   "Ember-Plus.WBSps.ca/rust/src/lib.rs",
+   "Ember-Plus.WBSps.ca/rust/src/plugin.rs",
+   "Ember-Plus.WBSps.ca/rust/src/provider.rs",
+   "Ember-Plus.WBSps.ca/rust/src/s101.rs",
+   "Ember-Plus.WBSps.ca/rust/src/store.rs",
+   "Ember-Plus.WBSps.ca/rust/src/tap.rs",
+   "Ember-Plus.WBSps.ca/rust/src/tester.rs",
+   "Ember-Plus.WBSps.ca/rust/src/tree.rs",
+   "Ember-Plus.WBSps.ca/rust/src/viewer.rs",
+   "Ember-Plus.WBSps.ca/rust/src/wire_tests.rs",
+   "Ember-Plus.WBSps.ca/rust/tests/fixtures/getdir-root-reply.hex",
+   "Ember-Plus.WBSps.ca/test/golden/discovery-ember.json",
+   "Ember-Plus.WBSps.ca/test/module-test.json",
+   "Ember-Plus.WBSps.ca/test/run.mjs",
+   "Ember-Plus.WBSps.ca/web/ember.css",
+   "Ember-Plus.WBSps.ca/web/index.ts"
+  ]
+ }
+}
