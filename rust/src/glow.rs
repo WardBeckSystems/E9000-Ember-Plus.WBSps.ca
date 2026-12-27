@@ -766,7 +766,7 @@ pub fn stream_value(format: i64, offset: i64, octets: &[u8]) -> Option<Value> {
 // ---- reading ----
 
 /// One item that a Glow message held. Why: the provider and the consumer act on each kind.
-// An Element is 576 bytes, the others 65: a message holds a few items, read and dropped at once, so no box.
+// An Element is far larger than the other items. A message holds a few items, read and dropped at once, so no box.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -1177,6 +1177,65 @@ mod tests {
         assert_eq!(decoded.items, sent.into_iter().map(Item::Element).collect::<Vec<_>>());
         let gain_json = gain.json();
         assert_eq!((&gain_json["factor"], &gain_json["default"], &gain_json["formula"]), (&json!(32), &json!(-640), &json!("$/32\n$*32")));
+    }
+
+    /// Checks that a second element of the same kind changes only the fields that it carries, for each kind.
+    #[test]
+    fn a_partial_element_changes_only_what_it_carries() {
+        let connection = |target: u32, source: u32| Connection { target, sources: vec![source], operation: None, disposition: None };
+        let template_of = |identifier: &str| Contents::Template(TemplateContents { elements: vec![Element::new(Kind::Node, vec![9], identifier)] });
+        // (the contents held, the contents received, the contents expected)
+        let cases = [
+            (
+                Contents::Node(NodeContents { is_root: Some(true), is_online: Some(false), ..NodeContents::default() }),
+                Contents::Node(NodeContents { is_online: Some(true), ..NodeContents::default() }),
+                Contents::Node(NodeContents { is_root: Some(true), is_online: Some(true), ..NodeContents::default() }),
+            ),
+            (
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(1)), minimum: Some(Value::Integer(0)), enum_map: vec![("A".into(), 0)], ..ParameterContents::default() }),
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(2)), ..ParameterContents::default() }),
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(2)), minimum: Some(Value::Integer(0)), enum_map: vec![("A".into(), 0)], ..ParameterContents::default() }),
+            ),
+            (
+                Contents::Matrix(MatrixContents { matrix_type: Some(ONE_TO_ONE), labels: vec![(vec![1], "Primary".into())], connections: vec![connection(1, 1), connection(3, 3)], ..MatrixContents::default() }),
+                Contents::Matrix(MatrixContents { matrix_type: Some(MANY_TO_MANY), target_count: Some(4), connections: vec![connection(3, 4), connection(2, 2)], ..MatrixContents::default() }),
+                Contents::Matrix(MatrixContents { matrix_type: Some(MANY_TO_MANY), target_count: Some(4), labels: vec![(vec![1], "Primary".into())], connections: vec![connection(1, 1), connection(2, 2), connection(3, 4)], ..MatrixContents::default() }),
+            ),
+            (
+                Contents::Function(FunctionContents { arguments: Some(vec![(TYPE_STRING, "body".into())]), result: None }),
+                Contents::Function(FunctionContents { arguments: None, result: Some(vec![(TYPE_STRING, "answer".into())]) }),
+                Contents::Function(FunctionContents { arguments: Some(vec![(TYPE_STRING, "body".into())]), result: Some(vec![(TYPE_STRING, "answer".into())]) }),
+            ),
+            (template_of("strip"), Contents::empty(Kind::Template), template_of("strip")),
+            (template_of("strip"), template_of("bus"), template_of("bus")),
+        ];
+        for (mut held, received, expected) in cases {
+            held.update(&received);
+            assert_eq!(held, expected);
+        }
+        // Contents of another kind replace the old ones whole.
+        let mut held = Contents::Parameter(ParameterContents { value: Some(Value::Integer(1)), ..ParameterContents::default() });
+        held.update(&Contents::empty(Kind::Node));
+        assert_eq!(held, Contents::empty(Kind::Node));
+    }
+
+    /// Checks that the JSON has the fields that more than one kind carries, for each kind that carries them.
+    #[test]
+    fn the_shared_fields_are_in_the_json_of_each_kind() {
+        let schema = || Some("de.example.schema".to_string());
+        for contents in [
+            Contents::Node(NodeContents { schema_identifiers: schema(), ..NodeContents::default() }),
+            Contents::Parameter(ParameterContents { schema_identifiers: schema(), ..ParameterContents::default() }),
+            Contents::Matrix(MatrixContents { schema_identifiers: schema(), ..MatrixContents::default() }),
+        ] {
+            assert_eq!(Element::with_contents(vec![1], "element", contents).json()["schemaIdentifiers"], json!("de.example.schema"));
+        }
+        for contents in [
+            Contents::Node(NodeContents { is_online: Some(false), ..NodeContents::default() }),
+            Contents::Parameter(ParameterContents { is_online: Some(false), ..ParameterContents::default() }),
+        ] {
+            assert_eq!(Element::with_contents(vec![1], "element", contents).json()["isOnline"], json!(false));
+        }
     }
 
     /// Checks that a JSON value of the wrong type gives no value (issue #7).

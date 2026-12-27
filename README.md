@@ -167,7 +167,7 @@ moves it). `WBS_EMBER_LIVE=1` serves each interface and announces, whatever the 
 Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca/tree/main/rust/src)
 
 <details>
-<summary>203 public items</summary>
+<summary>224 public items</summary>
 
 | Public item | What it does |
 |---|---|
@@ -285,9 +285,28 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `fn name(self) -> &'static str` (`glow`, `Kind`) | Gives the name of the kind ("node" …). |
 | `struct Connection` (`glow`) | One matrix connection: a target, its sources, the operation and the disposition. |
 | `enum ParametersLocation` (`glow`) | Where a matrix keeps the parameters of its targets, sources and connections (Glow ParametersLocation). |
-| `struct Element` (`glow`) | One element: all the fields that a kind can carry (the others stay None). |
+| `struct NodeContents` (`glow`) | What a node carries beside the fields of every element. |
+| `struct ParameterContents` (`glow`) | What a parameter carries beside the fields of every element. |
+| `struct MatrixContents` (`glow`) | What a matrix carries beside the fields of every element. |
+| `struct FunctionContents` (`glow`) | What a function carries beside the fields of every element. |
+| `struct TemplateContents` (`glow`) | What a template definition carries beside the fields of every element. |
+| `enum Contents` (`glow`) | The fields of one kind of element. |
+| `fn empty(kind: Kind) -> Contents` (`glow`, `Contents`) | Gives the contents of `kind` with no field set. |
+| `fn update(&mut self, new: &Contents)` (`glow`, `Contents`) | Takes each field that `new` carries in place of the old one. |
+| `struct Element` (`glow`) | One element: the fields that every kind shares, and the contents of its own kind. |
 | `fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element` (`glow`, `Element`) | Gives an element with an identifier and no other fields. |
+| `fn with_contents(path: Vec<u32>, identifier: &str, contents: Contents) -> Element` (`glow`, `Element`) | Gives an element with an identifier and the contents of its kind. |
 | `fn bare(kind: Kind, path: Vec<u32>) -> Element` (`glow`, `Element`) | Gives an element with no identifier. |
+| `fn kind(&self) -> Kind` (`glow`, `Element`) | Gives the kind that the contents are of. |
+| `fn node(&self) -> Option<&NodeContents>` (`glow`, `Element`) | Gives the node's fields (None: not a node). |
+| `fn parameter(&self) -> Option<&ParameterContents>` (`glow`, `Element`) | Gives the parameter's fields (None: not a parameter). |
+| `fn parameter_to_change(&mut self) -> Option<&mut ParameterContents>` (`glow`, `Element`) | Gives the parameter's fields to change (None: not a parameter). |
+| `fn matrix(&self) -> Option<&MatrixContents>` (`glow`, `Element`) | Gives the matrix's fields (None: not a matrix). |
+| `fn matrix_to_change(&mut self) -> Option<&mut MatrixContents>` (`glow`, `Element`) | Gives the matrix's fields to change (None: not a matrix). |
+| `fn function(&self) -> Option<&FunctionContents>` (`glow`, `Element`) | Gives the function's fields (None: not a function). |
+| `fn template(&self) -> &[Element]` (`glow`, `Element`) | Gives the elements that a template defines (none: not a template). |
+| `fn is_online(&self) -> Option<bool>` (`glow`, `Element`) | Says whether a node or a parameter is online (None: not said, or another kind). |
+| `fn schema_identifiers(&self) -> Option<&String>` (`glow`, `Element`) | Gives the schemas of a node, a parameter or a matrix. |
 | `fn number(&self) -> u32` (`glow`, `Element`) | Gives the last number of the path (0 for the root). |
 | `fn described(mut self, description: impl Into<String>) -> Element` (`glow`, `Element`) | Gives the element with a description. |
 | `fn tlv(&self, qualified: bool) -> Tlv` (`glow`, `Element`) | Gives the element as Glow: qualified (its whole path) or nested (its number). |
@@ -355,6 +374,8 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 | `fn element(&self, path: &[u32]) -> Option<Element>` (`tree`, `Tree`) | Gives the element at `path` (without its children). |
 | `fn children(&self, path: &[u32]) -> Option<Vec<Element>>` (`tree`, `Tree`) | Gives what GetDirectory on `path` answers: its children (for the root: the one node of the tree). |
 | `fn set(&self, path: &[u32], value: &Value) -> Wrote` (`tree`, `Tree`) | Sets the parameter at `path` to `value` for a consumer. |
+| `fn momentary_key(&self, path: &[u32]) -> Option<String>` (`tree`, `Tree`) | Gives the path of the hold-to-talk key (a momentary parameter) at `path`, or None. |
+| `fn release(&self, key: &str, path: &[u32]) -> Wrote` (`tree`, `Tree`) | Releases the momentary key `key` at `path`. |
 | `fn connect(&self, path: &[u32], connections: &[Connection]) -> Wrote` (`tree`, `Tree`) | Changes the router's connections for a consumer (absolute, connect, disconnect). |
 | `fn invoke(&self, path: &[u32], arguments: &[Value]) -> Result<Vec<Value>, String>` (`tree`, `Tree`) | Invokes the function at `path` for a consumer: an action, or an API block's Post(). |
 | `fn sorted_clean(mut modules: Vec<Module>) -> Vec<Module>` (`tree`) | Gives the modules as the tree wants them: sorted by name, without the unsaid word. |
@@ -406,13 +427,13 @@ use wbs_ember::glow::{decode, elements, Element, Item, Kind, Value};
 use wbs_ember::s101::{ember_frames, Decoder, Message};
 
 let mut gain = Element::new(Kind::Parameter, [1, 2, 3].to_vec(), "gain").described("Gain in dB");
-gain.value = Some(Value::Real(-6.0));
+gain.parameter_to_change().unwrap().value = Some(Value::Real(-6.0));
 let wire = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP (Transmission Control Protocol)
 
 for message in Decoder::default().push(&wire) {
     let Message::Ember(payload) = message else { continue };
     let Item::Element(element) = &decode(&payload).unwrap().items[0] else { panic!("not an element") };
-    assert_eq!((element.path.as_slice(), &element.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+    assert_eq!((element.path.as_slice(), &element.parameter().unwrap().value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
 }
 ```
 
