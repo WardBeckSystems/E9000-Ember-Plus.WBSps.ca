@@ -43,13 +43,13 @@
 //! use wbs_ember::s101::{ember_frames, Decoder, Message};
 //!
 //! let mut gain = Element::new(Kind::Parameter, [1, 2, 3].to_vec(), "gain").described("Gain in dB");
-//! gain.value = Some(Value::Real(-6.0));
+//! gain.parameter_to_change().unwrap().value = Some(Value::Real(-6.0));
 //! let wire = ember_frames(&elements(&[gain])).concat(); // send these bytes over TCP (Transmission Control Protocol)
 //!
 //! for message in Decoder::default().push(&wire) {
 //!     let Message::Ember(payload) = message else { continue };
 //!     let Item::Element(element) = &decode(&payload).unwrap().items[0] else { panic!("not an element") };
-//!     assert_eq!((element.path.as_slice(), &element.value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
+//!     assert_eq!((element.path.as_slice(), &element.parameter().unwrap().value), (&[1, 2, 3][..], &Some(Value::Real(-6.0))));
 //! }
 //! ```
 

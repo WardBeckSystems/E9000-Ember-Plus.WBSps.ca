@@ -110,7 +110,7 @@ fn directory(tree: &Tree, path: &[u32]) -> Option<(Vec<u8>, Vec<Element>)> {
     }
     let mut asked = tree.element(path)?;
     let mut told = vec![asked.clone()];
-    if asked.kind == Kind::Node {
+    if asked.kind() == Kind::Node {
         told.extend(children.iter().cloned());
         asked.children = children;
     }
@@ -120,7 +120,7 @@ fn directory(tree: &Tree, path: &[u32]) -> Option<(Vec<u8>, Vec<Element>)> {
 /// Gives what a watched path holds now (the element and its children). Why: the watch compares it with what was sent.
 fn now_at(tree: &Tree, path: &[u32]) -> Vec<Element> {
     let mut elements = if path.is_empty() { Vec::new() } else { tree.element(path).into_iter().collect() };
-    if elements.first().is_none_or(|element| element.kind == Kind::Node) {
+    if elements.first().is_none_or(|element| element.kind() == Kind::Node) {
         elements.extend(tree.children(path).unwrap_or_default());
     }
     elements
@@ -351,15 +351,13 @@ fn handle(stream: &mut TcpStream, tree: &Tree, items: Vec<Item>, watched: &mut B
             }
             Item::Command { .. } => {}
             Item::Element(element) => {
-                let wrote = if let (Kind::Parameter, Some(value)) = (element.kind, &element.value) {
+                let wrote = if let Some(value) = element.parameter().and_then(|parameter| parameter.value.as_ref()) {
                     Some(match tree.momentary_key(&element.path) {
                         Some(key) => held.write(key, &element.path, value, allowed()),
                         None => allowed().and_then(|()| tree.set(&element.path, value)),
                     })
-                } else if element.kind == Kind::Matrix && !element.connections.is_empty() {
-                    Some(allowed().and_then(|()| tree.connect(&element.path, &element.connections)))
                 } else {
-                    None
+                    element.matrix().filter(|matrix| !matrix.connections.is_empty()).map(|matrix| allowed().and_then(|()| tree.connect(&element.path, &matrix.connections)))
                 };
                 match wrote {
                     Some(Ok(changed_elements)) => {

@@ -7,7 +7,7 @@
 
 use crate::connection::ConsumerConnection;
 use crate::ber::Tlv;
-use crate::glow::{self, Element, Item, Kind, Value};
+use crate::glow::{self, Contents, Element, FunctionContents, Item, Kind, NodeContents, Value};
 use crate::s101::{Decoder, Message};
 use crate::tester::{self, Grade};
 use crate::tree::tests::Fake;
@@ -28,7 +28,7 @@ fn another_providers_reply_reads() {
     let items = glow::decode(payload).unwrap().items;
     let names: Vec<String> = items.iter().filter_map(|item| if let Item::Element(element) = item { element.identifier.clone() } else { None }).collect();
     assert_eq!(names, ["Control Surface 1", "Control Surface 2", "Control Surface 3"]);
-    assert!(items.iter().all(|item| matches!(item, Item::Element(element) if element.kind == Kind::Node && element.path.len() == 1 && element.is_online == Some(true))));
+    assert!(items.iter().all(|item| matches!(item, Item::Element(element) if element.kind() == Kind::Node && element.path.len() == 1 && element.is_online() == Some(true))));
 }
 
 /// Held by the tests that broadcast a write. Why: a broadcast goes to each consumer of the process, so the consumer
@@ -54,11 +54,11 @@ fn the_tester_passes_the_wbs_ember_tree() {
     }
     assert_eq!(tree[&vec![1]].identifier.as_deref(), Some("WBS Ember tree"));
     assert!(tree.contains_key(&vec![1, 2, 2, 4, 3]), "an API block's value walked");
-    assert_eq!(tree[&vec![1, 3, 1]].kind, Kind::Matrix);
+    assert_eq!(tree[&vec![1, 3, 1]].kind(), Kind::Matrix);
     // The tester finds a tree that is not correct.
     let mut bad = tree.clone();
-    bad.get_mut(&vec![1, 2, 2, 5]).unwrap().value = Some(Value::Real(99.0));
-    bad.get_mut(&vec![1, 3, 1]).unwrap().connections[0].sources = vec![42];
+    bad.get_mut(&vec![1, 2, 2, 5]).unwrap().parameter_to_change().unwrap().value = Some(Value::Real(99.0));
+    bad.get_mut(&vec![1, 3, 1]).unwrap().matrix_to_change().unwrap().connections[0].sources = vec![42];
     let checks = tester::check_tree(&bad);
     assert_eq!(checks.iter().filter(|check| check.grade == Grade::Fail).map(|check| check.name).collect::<Vec<_>>(), ["parameters", "matrices"]);
 }
@@ -190,7 +190,7 @@ fn a_silent_holder_is_closed_and_its_key_released() {
     let _talk_held = TALK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (address, fake) = serve_talk();
     let mut press = Element::new(Kind::Parameter, TALKBACK.to_vec(), "");
-    press.value = Some(Value::Boolean(true));
+    press.parameter_to_change().unwrap().value = Some(Value::Boolean(true));
     let mut stream = std::net::TcpStream::connect(&address).unwrap();
     stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     for frame in crate::s101::ember_frames(&glow::elements(&[press])) {
@@ -214,7 +214,7 @@ fn a_consumer_sets_connects_and_invokes_under_control_only() {
     consumer.set(&[1, 2, 2, 5], Value::Real(2.0)).unwrap();
     // Refused: the value comes back as it is.
     until(&mut consumer, |connection_state| connection_state.messages >= 2);
-    assert_eq!(consumer.tree[&vec![1, 2, 2, 5]].value, Some(Value::Real(-3.0)));
+    assert_eq!(consumer.tree[&vec![1, 2, 2, 5]].parameter().unwrap().value, Some(Value::Real(-3.0)));
     assert!(fake.sets.lock().unwrap().is_empty());
     let id = consumer.invoke(&[1, 2, 2, 7], &[]).unwrap();
     until(&mut consumer, |connection_state| connection_state.results.contains_key(&id));
@@ -228,7 +228,7 @@ fn a_consumer_sets_connects_and_invokes_under_control_only() {
     until(&mut consumer, |_| !fake.sets.lock().unwrap().is_empty());
     assert_eq!(fake.sets.lock().unwrap()[0].0, "timer/a/mode");
     consumer.connect(&[1, 3, 1], 2, &[2], glow::OPERATION_CONNECT).unwrap();
-    until(&mut consumer, |connection_state| connection_state.tree.get(&vec![1, 3, 1]).is_some_and(|matrix| matrix.connections.iter().any(|connection| connection.target == 2 && connection.sources == vec![2])));
+    until(&mut consumer, |connection_state| connection_state.tree.get(&vec![1, 3, 1]).is_some_and(|matrix| matrix.matrix().unwrap().connections.iter().any(|connection| connection.target == 2 && connection.sources == vec![2])));
     let id = consumer.invoke(&[1, 2, 2, 4, 5], &[Value::Text("{\"go\": 1}".into())]).unwrap();
     until(&mut consumer, |connection_state| connection_state.results.contains_key(&id));
     assert!(consumer.results[&id].0);
@@ -482,8 +482,8 @@ fn a_write_to_a_provider_that_never_reads_ends_in_an_error() {
 /// Gives a stream parameter at `path` of the stream `identifier`. Why: the stream tests need several.
 fn streamed(path: &[u32], identifier: i64, descriptor: Option<(i64, i64)>) -> Element {
     let mut element = Element::new(Kind::Parameter, path.to_vec(), &format!("meter {}", path.last().unwrap()));
-    element.stream_identifier = Some(identifier);
-    element.stream_descriptor = descriptor;
+    element.parameter_to_change().unwrap().stream_identifier = Some(identifier);
+    element.parameter_to_change().unwrap().stream_descriptor = descriptor;
     element
 }
 
@@ -508,7 +508,7 @@ fn stream_entries_set_the_values_of_their_parameters() {
     for (format, size, octets) in cases {
         let mut parameters = vec![streamed(&[1], 1, None), streamed(&[2], 2, None), streamed(&[3], 3, None)];
         parameters.extend((0..3).map(|position| streamed(&[4 + position as u32], 7, Some((format, position * size)))));
-        parameters[2].value = Some(Value::Integer(99));
+        parameters[2].parameter_to_change().unwrap().value = Some(Value::Integer(99));
         let mut entries = vec![(1, Value::Integer(-640)), (2, Value::Real(0.5)), (3, Value::Integer(0)), (7, Value::Octets(octets))];
         // Entries of other streams too, so that the collection takes several S101 packets.
         entries.extend((100..400).map(|identifier| (identifier, Value::Integer(identifier))));
@@ -518,8 +518,8 @@ fn stream_entries_set_the_values_of_their_parameters() {
         consumer.get_directory(&[]).unwrap();
         until(&mut consumer, |connection_state| connection_state.tree.contains_key(&vec![6]));
         consumer.subscribe(&[1], true).unwrap();
-        until(&mut consumer, |connection_state| connection_state.tree[&vec![6]].value.is_some());
-        let values: Vec<Value> = (1..=6).map(|number| consumer.tree[&vec![number]].value.clone().unwrap()).collect();
+        until(&mut consumer, |connection_state| connection_state.tree[&vec![6]].parameter().unwrap().value.is_some());
+        let values: Vec<Value> = (1..=6).map(|number| consumer.tree[&vec![number]].parameter().unwrap().value.clone().unwrap()).collect();
         let shared: [Value; 3] = if format == 10 { [Value::Integer(-6), Value::Integer(-12), Value::Integer(3)] } else { [Value::Real(-6.0), Value::Real(-12.5), Value::Real(3.0)] };
         assert_eq!(values[..3], [Value::Integer(-640), Value::Real(0.5), Value::Integer(0)]);
         assert_eq!(values[3..], shared, "format {format}");
@@ -582,16 +582,16 @@ fn the_tester_checks_the_stream_descriptors() {
 fn the_tester_checks_defaults_and_factors() {
     let parameter = |number: u32, default_value: Value| {
         let mut element = Element::new(Kind::Parameter, vec![number], "gain");
-        element.parameter_type = Some(glow::TYPE_INTEGER);
-        element.minimum = Some(Value::Integer(-10));
-        element.maximum = Some(Value::Integer(10));
-        element.default_value = Some(default_value);
+        element.parameter_to_change().unwrap().parameter_type = Some(glow::TYPE_INTEGER);
+        element.parameter_to_change().unwrap().minimum = Some(Value::Integer(-10));
+        element.parameter_to_change().unwrap().maximum = Some(Value::Integer(10));
+        element.parameter_to_change().unwrap().default_value = Some(default_value);
         element
     };
     let good = std::collections::BTreeMap::from([(vec![1], parameter(1, Value::Integer(0)))]);
     assert_eq!(graded(&tester::check_tree(&good), "parameters").0, Grade::Pass);
     let mut zero = parameter(3, Value::Integer(0));
-    zero.factor = Some(0);
+    zero.parameter_to_change().unwrap().factor = Some(0);
     let bad = std::collections::BTreeMap::from([(vec![1], parameter(1, Value::Text("a".into()))), (vec![2], parameter(2, Value::Integer(11))), (vec![3], zero)]);
     let (grade, detail) = graded(&tester::check_tree(&bad), "parameters");
     assert_eq!(grade, Grade::Fail);
@@ -601,7 +601,7 @@ fn the_tester_checks_defaults_and_factors() {
 /// Gives the node at `path`, online or not. Why: the offline tests need both.
 fn node(path: &[u32], online: bool) -> Element {
     let mut element = Element::new(Kind::Node, path.to_vec(), &format!("slot {}", path.last().unwrap()));
-    element.is_online = Some(online);
+    element.contents = Contents::Node(NodeContents { is_online: Some(online), ..NodeContents::default() });
     element
 }
 
@@ -653,9 +653,9 @@ fn the_viewer_refuses_a_write_that_does_not_fit() {
     let (address, received) = scripted(true, |item| match directory_asked(item) {
         Some([]) => {
             let mut gain = Element::new(Kind::Parameter, vec![1], "gain");
-            gain.value = Some(Value::Integer(3));
+            gain.parameter_to_change().unwrap().value = Some(Value::Integer(3));
             let mut function = Element::new(Kind::Function, vec![2], "add");
-            function.arguments = Some(vec![(glow::TYPE_INTEGER, "first".into()), (glow::TYPE_INTEGER, "second".into())]);
+            function.contents = Contents::Function(FunctionContents { arguments: Some(vec![(glow::TYPE_INTEGER, "first".into()), (glow::TYPE_INTEGER, "second".into())]), result: None });
             vec![glow::root(vec![gain.tlv(false), function.tlv(false)])]
         }
         _ => Vec::new(),
@@ -683,7 +683,7 @@ fn the_viewer_refuses_a_write_that_does_not_fit() {
         std::thread::sleep(Duration::from_millis(10));
     }
     let sent = writes();
-    assert!(sent.iter().any(|item| matches!(item, Item::Element(element) if element.value == Some(Value::Integer(7)))), "{sent:?}");
+    assert!(sent.iter().any(|item| matches!(item, Item::Element(element) if element.parameter().is_some_and(|parameter| parameter.value == Some(Value::Integer(7))))), "{sent:?}");
     assert!(sent.iter().any(|item| matches!(item, Item::Command { command_number: glow::INVOKE, invocation: Some((_, values)), .. } if values == &[Value::Integer(1), Value::Integer(2)])), "{sent:?}");
 }
 

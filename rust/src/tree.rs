@@ -28,7 +28,7 @@
 //! 2026-12-12: "BE SURE to not use the name CBC in this transmitter and ember receiver"). Such a module, path, label
 //! or value is left out (`clean`, `scrub`).
 
-use crate::glow::{self, Connection, Element, Kind, Value};
+use crate::glow::{self, Connection, Contents, Element, FunctionContents, Kind, MatrixContents, NodeContents, ParameterContents, Value};
 use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -122,28 +122,25 @@ pub type Wrote = Result<Vec<Element>, String>;
 
 /// Gives a read-only parameter with a value. Why: the identity values.
 fn parameter(path: Vec<u32>, id: &str, value: Value) -> Element {
-    let mut element = Element::new(Kind::Parameter, path, id);
-    element.parameter_type = Some(match value.type_of() {
+    let parameter_type = Some(match value.type_of() {
         0 => glow::TYPE_STRING,
         value_type => value_type,
     });
-    element.value = Some(value);
-    element.access = Some(glow::ACCESS_READ);
-    element
+    Element::with_contents(path, id, Contents::Parameter(ParameterContents { parameter_type, value: Some(value), access: Some(glow::ACCESS_READ), ..ParameterContents::default() }))
 }
 
 /// Gives a read-only string parameter. Why: most fixed values of the tree are text.
 fn string_parameter(path: Vec<u32>, id: &str, text: impl Into<String>) -> Element {
     let mut element = parameter(path, id, Value::Text(text.into()));
-    element.parameter_type = Some(glow::TYPE_STRING);
+    if let Some(parameter) = element.parameter_to_change() {
+        parameter.parameter_type = Some(glow::TYPE_STRING);
+    }
     element
 }
 
 /// Gives an online node. Why: each branch of the tree.
 fn node(path: Vec<u32>, id: &str, description: impl Into<String>) -> Element {
-    let mut element = Element::new(Kind::Node, path, id).described(description);
-    element.is_online = Some(true);
-    element
+    Element::with_contents(path, id, Contents::Node(NodeContents { is_online: Some(true), ..NodeContents::default() })).described(description)
 }
 
 /// The tree of one consumer session, over a source, with its caches.
@@ -274,7 +271,7 @@ impl<'a> Tree<'a> {
             [1, 3, 2, 2] => self.router_sources().into_iter().map(|(number, _, label)| string_parameter(child_path(&[number]), &format!("s{number}"), label)).collect(),
             _ => match self.element(path) {
                 // A parameter, matrix or function has no children: the answer is the element itself.
-                Some(element) if element.kind != Kind::Node => Vec::new(),
+                Some(element) if element.kind() != Kind::Node => Vec::new(),
                 _ => return None,
             },
         })
@@ -298,45 +295,43 @@ impl<'a> Tree<'a> {
     /// Why: a consumer shows and sets each parameter in its type.
     fn parameter_element(&self, path: Vec<u32>, role: &str, parameter: &Param) -> Element {
         let raw = self.source.parameter_value(&parameter.path);
-        let mut element = Element::new(Kind::Parameter, path.clone(), role);
-        element.access = Some(if parameter.set.is_some() { glow::ACCESS_READ_WRITE } else { glow::ACCESS_READ });
+        let access = Some(if parameter.set.is_some() { glow::ACCESS_READ_WRITE } else { glow::ACCESS_READ });
+        let mut contents = ParameterContents { access, ..ParameterContents::default() };
         match &parameter.kind {
             ParameterKind::Bool => {
-                element.parameter_type = Some(glow::TYPE_BOOLEAN);
-                element.value = Some(Value::Boolean(wbs_truthy(&raw)));
+                contents.parameter_type = Some(glow::TYPE_BOOLEAN);
+                contents.value = Some(Value::Boolean(wbs_truthy(&raw)));
             }
             ParameterKind::Number { min: minimum, max: maximum, unit, step } => {
-                element.parameter_type = Some(glow::TYPE_REAL);
-                element.value = Some(Value::Real(raw.as_f64().unwrap_or(*minimum)));
-                element.minimum = Some(Value::Real(*minimum));
-                element.maximum = Some(Value::Real(*maximum));
-                element.step = Some(Value::Real(*step));
+                contents.parameter_type = Some(glow::TYPE_REAL);
+                contents.value = Some(Value::Real(raw.as_f64().unwrap_or(*minimum)));
+                contents.minimum = Some(Value::Real(*minimum));
+                contents.maximum = Some(Value::Real(*maximum));
+                contents.step = Some(Value::Real(*step));
                 if !unit.is_empty() {
-                    element.format = Some(format!("%.2f {unit}"));
+                    contents.format = Some(format!("%.2f {unit}"));
                 }
             }
             ParameterKind::Enum(all_options) => {
                 let options: Vec<&String> = all_options.iter().filter(|option| clean(option)).collect();
-                element.parameter_type = Some(glow::TYPE_ENUM);
+                contents.parameter_type = Some(glow::TYPE_ENUM);
                 let now = raw.as_str().map(String::from).unwrap_or_else(|| raw.to_string());
-                element.value = Some(Value::Integer(options.iter().position(|option| **option == now).unwrap_or(0) as i64));
-                element.enum_map = options.iter().enumerate().map(|(index, option)| (option.to_string(), index as i64)).collect();
-                element.enumeration = Some(options.iter().map(|option| option.as_str()).collect::<Vec<_>>().join("\n"));
-                element.minimum = Some(Value::Integer(0));
-                element.maximum = Some(Value::Integer(options.len().saturating_sub(1) as i64));
+                contents.value = Some(Value::Integer(options.iter().position(|option| **option == now).unwrap_or(0) as i64));
+                contents.enum_map = options.iter().enumerate().map(|(index, option)| (option.to_string(), index as i64)).collect();
+                contents.enumeration = Some(options.iter().map(|option| option.as_str()).collect::<Vec<_>>().join("\n"));
+                contents.minimum = Some(Value::Integer(0));
+                contents.maximum = Some(Value::Integer(options.len().saturating_sub(1) as i64));
             }
             ParameterKind::Text => {
-                element.parameter_type = Some(glow::TYPE_STRING);
-                element.value = Some(Value::Text(text(raw)));
+                contents.parameter_type = Some(glow::TYPE_STRING);
+                contents.value = Some(Value::Text(text(raw)));
             }
             ParameterKind::Action => {
-                let mut function = Element::new(Kind::Function, path, role);
-                function.arguments = Some(Vec::new());
-                function.result = Some(vec![(glow::TYPE_STRING, "answer".into())]);
-                return function;
+                let function = FunctionContents { arguments: Some(Vec::new()), result: Some(vec![(glow::TYPE_STRING, "answer".into())]) };
+                return Element::with_contents(path, role, Contents::Function(function));
             }
         }
-        element
+        Element::with_contents(path, role, Contents::Parameter(contents))
     }
 
     /// Gives the children of an IS-12 object: the DeviceManager fields, the classes, or an API block's fields.
@@ -380,10 +375,8 @@ impl<'a> Tree<'a> {
                     fields.push(string_parameter(child_path(3), "value", value_text).described("What GET answers now (JSON text)"));
                 }
                 if *post {
-                    let mut function = Element::new(Kind::Function, child_path(5), "Post").described(format!("POST a JSON body to {endpoint_path} (CONTROL on)"));
-                    function.arguments = Some(vec![(glow::TYPE_STRING, "body".into())]);
-                    function.result = Some(vec![(glow::TYPE_STRING, "answer".into())]);
-                    fields.push(function);
+                    let function = FunctionContents { arguments: Some(vec![(glow::TYPE_STRING, "body".into())]), result: Some(vec![(glow::TYPE_STRING, "answer".into())]) };
+                    fields.push(Element::with_contents(child_path(5), "Post", Contents::Function(function)).described(format!("POST a JSON body to {endpoint_path} (CONTROL on)")));
                 }
                 fields
             }
@@ -440,19 +433,21 @@ impl<'a> Tree<'a> {
         let outputs = self.router_outputs();
         let sources = self.router_sources();
         let number_of_flow: BTreeMap<&str, u32> = sources.iter().map(|(number, id, _)| (id.as_str(), *number)).collect();
-        let mut matrix = Element::new(Kind::Matrix, vec![1, 3, 1], "router").described("The Tap's router: each destination the sum of the flows routed to it");
-        matrix.matrix_type = Some(glow::MANY_TO_MANY);
-        matrix.addressing_mode = Some(1); // Non-linear: the sources are numbered in the order first seen.
-        matrix.target_count = Some(outputs.len() as i64);
-        matrix.source_count = Some(sources.len() as i64);
-        matrix.labels = vec![(vec![1, 3, 2], "names".into())];
-        matrix.targets = Some(outputs.iter().map(|output| output.0).collect());
-        matrix.sources = Some(sources.iter().map(|source| source.0).collect());
-        matrix.connections = outputs
-            .iter()
-            .map(|(target, _, inputs)| Connection { target: *target, sources: inputs.iter().filter_map(|flow| number_of_flow.get(flow.as_str()).copied()).collect(), operation: None, disposition: Some(0) })
-            .collect();
-        matrix
+        let matrix = MatrixContents {
+            matrix_type: Some(glow::MANY_TO_MANY),
+            addressing_mode: Some(1), // Non-linear: the sources are numbered in the order first seen.
+            target_count: Some(outputs.len() as i64),
+            source_count: Some(sources.len() as i64),
+            labels: vec![(vec![1, 3, 2], "names".into())],
+            targets: Some(outputs.iter().map(|output| output.0).collect()),
+            sources: Some(sources.iter().map(|source| source.0).collect()),
+            connections: outputs
+                .iter()
+                .map(|(target, _, inputs)| Connection { target: *target, sources: inputs.iter().filter_map(|flow| number_of_flow.get(flow.as_str()).copied()).collect(), operation: None, disposition: Some(0) })
+                .collect(),
+            ..MatrixContents::default()
+        };
+        Element::with_contents(vec![1, 3, 1], "router", Contents::Matrix(matrix)).described("The Tap's router: each destination the sum of the flows routed to it")
     }
 
     // ---- writes ----
@@ -688,7 +683,7 @@ pub mod tests {
         let mut todo = vec![Vec::new()];
         while let Some(path) = todo.pop() {
             for child in tree.children(&path).unwrap_or_default() {
-                if child.kind == Kind::Node {
+                if child.kind() == Kind::Node {
                     todo.push(child.path.clone());
                 }
                 out.push(child);
@@ -715,20 +710,21 @@ pub mod tests {
         let ids: Vec<(u32, &str)> = timer.iter().map(|element| (element.number(), element.identifier.as_deref().unwrap())).collect();
         assert_eq!(ids, [(2, "DeviceManager"), (3, "ClassManager"), (4, "timer"), (5, "timer-a-level"), (6, "timer-a-mode"), (7, "timer-a-start")]);
         let level = &timer[3];
+        let level = level.parameter().unwrap();
         assert_eq!((level.parameter_type, level.value.clone(), level.access), (Some(glow::TYPE_REAL), Some(Value::Real(-3.0)), Some(glow::ACCESS_READ_WRITE)));
         let mode = &timer[4];
-        assert_eq!(mode.enum_map, vec![("UP".to_string(), 0), ("DOWN".to_string(), 1)]);
-        assert_eq!(mode.value, Some(Value::Integer(1)));
-        assert_eq!(timer[5].kind, Kind::Function);
+        assert_eq!(mode.parameter().unwrap().enum_map, vec![("UP".to_string(), 0), ("DOWN".to_string(), 1)]);
+        assert_eq!(mode.parameter().unwrap().value, Some(Value::Integer(1)));
+        assert_eq!(timer[5].kind(), Kind::Function);
         // The API block: path, methods, value (scrubbed), Post().
         let endpoint_children = tree.children(&[1, 2, 2, 4]).unwrap();
         assert_eq!(endpoint_children.iter().map(|element| element.identifier.clone().unwrap()).collect::<Vec<_>>(), ["path", "methods", "value", "Post"]);
-        assert_eq!(endpoint_children[2].value, Some(Value::Text(r#"{"level":1.5,"plugins":["timer"]}"#.into())));
+        assert_eq!(endpoint_children[2].parameter().unwrap().value, Some(Value::Text(r#"{"level":1.5,"plugins":["timer"]}"#.into())));
         // The router matrix: 2 targets, 2 sources, OUT 1 ← source 1.
         let router = tree.element(&[1, 3, 1]).unwrap();
-        assert_eq!((router.targets.clone(), router.sources.clone()), (Some(vec![1, 2]), Some(vec![1, 2])));
-        assert_eq!(router.connections[0], Connection { target: 1, sources: vec![1], operation: None, disposition: Some(0) });
-        assert_eq!(tree.children(&[1, 3, 2, 2]).unwrap()[1].value, Some(Value::Text("8CH ID".into())));
+        assert_eq!((router.matrix().unwrap().targets.clone(), router.matrix().unwrap().sources.clone()), (Some(vec![1, 2]), Some(vec![1, 2])));
+        assert_eq!(router.matrix().unwrap().connections[0], Connection { target: 1, sources: vec![1], operation: None, disposition: Some(0) });
+        assert_eq!(tree.children(&[1, 3, 2, 2]).unwrap()[1].parameter().unwrap().value, Some(Value::Text("8CH ID".into())));
         // No IS-05 branch: other nodes' receivers are not the Tap's data.
         assert_eq!(tree.children(&[1, 3]).unwrap().len(), 2);
         assert!(tree.children(&[1, 3, 3]).is_none_or(|children| children.is_empty()));
@@ -752,9 +748,9 @@ pub mod tests {
         assert_eq!(result, vec![Value::Text(r#"{"ok":true}"#.into())]);
         // Connect source 2 to OUT 2, then remove source 1 from OUT 1.
         let matrices = tree.connect(&[1, 3, 1], &[Connection { target: 2, sources: vec![2], operation: Some(glow::OPERATION_CONNECT), disposition: None }]).unwrap();
-        assert_eq!(matrices[0].connections[1].sources, vec![2]);
+        assert_eq!(matrices[0].matrix().unwrap().connections[1].sources, vec![2]);
         let matrices = tree.connect(&[1, 3, 1], &[Connection { target: 1, sources: vec![1], operation: Some(glow::OPERATION_DISCONNECT), disposition: None }]).unwrap();
-        assert!(matrices[0].connections[0].sources.is_empty());
+        assert!(matrices[0].matrix().unwrap().connections[0].sources.is_empty());
         assert!(tree.connect(&[1, 3, 1], &[Connection { target: 1, sources: vec![7], operation: None, disposition: None }]).is_err());
     }
 }

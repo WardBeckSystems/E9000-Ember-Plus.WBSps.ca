@@ -75,19 +75,19 @@ fn refuse(address: &str, path: &[u32], reason: String) {
 
 /// Gives the value to set on a parameter, or why it is not one. Why: a value of the wrong type is not sent.
 fn value_for(element: Option<&Element>, requested: JsonValue) -> Result<Value, String> {
-    let enum_names: &[(String, i64)] = element.map_or(&[], |element| &element.enum_map);
+    let enum_names: &[(String, i64)] = element.and_then(Element::parameter).map_or(&[], |parameter| &parameter.enum_map);
     // The face can give an enum by its name.
     let resolved = match &requested {
         JsonValue::String(name) => enum_names.iter().find(|(entry_name, _)| entry_name == name).map(|(_, number)| json!(number)).unwrap_or(requested),
         _ => requested,
     };
     // A provider can leave out the type: then an enumeration, or the type of the value, tells it.
-    let parameter_type = element.and_then(|element| {
-        element.parameter_type.or_else(|| {
-            if !element.enum_map.is_empty() || element.enumeration.is_some() {
+    let parameter_type = element.and_then(Element::parameter).and_then(|parameter| {
+        parameter.parameter_type.or_else(|| {
+            if !parameter.enum_map.is_empty() || parameter.enumeration.is_some() {
                 return Some(glow::TYPE_ENUM);
             }
-            element.value.as_ref().map(Value::type_of).filter(|value_type| *value_type != 0)
+            parameter.value.as_ref().map(Value::type_of).filter(|value_type| *value_type != 0)
         })
     });
     Value::from_json(&resolved, parameter_type).ok_or_else(|| format!("not a value of type {}", parameter_type.map_or("that can be sent", glow::type_name)))
@@ -97,7 +97,7 @@ fn value_for(element: Option<&Element>, requested: JsonValue) -> Result<Value, S
 /// their places, or none is.
 fn arguments_for(element: Option<&Element>, arguments: &[JsonValue]) -> Result<Vec<Value>, String> {
     // A function that declares no arguments takes none. A path not walked has no declaration to check.
-    let declared = element.filter(|element| element.kind == Kind::Function).map(|element| element.arguments.clone().unwrap_or_default());
+    let declared = element.and_then(Element::function).map(|function| function.arguments.clone().unwrap_or_default());
     if let Some(declared) = declared.as_ref().filter(|declared| declared.len() != arguments.len()) {
         return Err(format!("the function takes {} arguments, {} given", declared.len(), arguments.len()));
     }
@@ -223,7 +223,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             }
             // Subscribe to the streams of the open nodes (the root is always open), and drop those of the closed nodes.
             let streamed: BTreeSet<Vec<u32>> = consumer.tree.values()
-                .filter(|element| element.kind == Kind::Parameter && element.stream_identifier.is_some() && (element.path.len() == 1 || expand.contains(&element.path[..element.path.len() - 1])))
+                .filter(|element| element.parameter().is_some_and(|parameter| parameter.stream_identifier.is_some()) && (element.path.len() == 1 || expand.contains(&element.path[..element.path.len() - 1])))
                 .map(|element| element.path.clone())
                 .collect();
             for path in streamed.difference(&subscribed) {
@@ -291,7 +291,7 @@ pub fn status(typed_address: Option<&str>) -> JsonValue {
     let shown = |path: &Vec<u32>| path.len() == 1 || opened.expand.contains(&path[..path.len() - 1]);
     let shown_elements: Vec<JsonValue> = opened.tree.values().filter(|element| shown(&element.path)).take(SHOW_MAXIMUM).map(|element| {
         let mut element_json = element.json();
-        if element.kind == Kind::Node {
+        if element.kind() == Kind::Node {
             element_json["open"] = json!(opened.expand.contains(&element.path));
         }
         element_json

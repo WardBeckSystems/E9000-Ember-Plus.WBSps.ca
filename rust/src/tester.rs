@@ -198,12 +198,12 @@ pub fn run(typed_address: &str) -> (Vec<Check>, BTreeMap<Vec<u32>, Element>) {
     out.push(check("decode", of(&decode_problems, consumer.decode_errors.is_empty()), summary(&decode_problems, format!("{} messages, all Glow", consumer.messages))));
 
     let slowest = consumer.answered.iter().filter(|(path, _)| !late.contains(&dotted(path))).max_by_key(|(_, took)| **took);
-    let nodes = consumer.tree.values().filter(|element| element.kind == Kind::Node).count();
+    let nodes = consumer.tree.values().filter(|element| element.kind() == Kind::Node).count();
     let mut walk = format!("{} elements, {nodes} nodes, in {walk_milliseconds:.0} ms", consumer.tree.len());
     if let Some((path, took)) = slowest {
         walk += &format!("; slowest {} ms at {}", (took.as_secs_f64() * 1e3).round(), if path.is_empty() { "root".into() } else { dotted(path) });
     }
-    let offline_count = consumer.tree.values().filter(|element| matches!(element.kind, Kind::Node | Kind::Matrix) && !consumer.asked.contains_key(&element.path) && consumer.offline(&element.path)).count();
+    let offline_count = consumer.tree.values().filter(|element| matches!(element.kind(), Kind::Node | Kind::Matrix) && !consumer.asked.contains_key(&element.path) && consumer.offline(&element.path)).count();
     if offline_count > 0 {
         walk += &format!("; {offline_count} offline node{} not walked", if offline_count == 1 { "" } else { "s" });
     }
@@ -253,7 +253,7 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     let mut problems = Vec::new();
     let mut ids: BTreeMap<(Vec<u32>, String), Vec<u32>> = BTreeMap::new();
     // A template is a definition: it can be with no identifier of its own.
-    for element in tree.values().filter(|element| element.kind != Kind::Template) {
+    for element in tree.values().filter(|element| element.kind() != Kind::Template) {
         match &element.identifier {
             None => problems.push(format!("{} has no identifier", dotted(&element.path))),
             Some(id) => {
@@ -269,33 +269,33 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     // Parameters.
     let mut problems = Vec::new();
     let mut parameter_count = 0;
-    for element in tree.values().filter(|element| element.kind == Kind::Parameter) {
+    for (element, parameter) in tree.values().filter_map(|element| Some((element, element.parameter()?))) {
         parameter_count += 1;
         let at = dotted(&element.path);
-        if element.factor == Some(0) {
+        if parameter.factor == Some(0) {
             problems.push(format!("{at}: a factor of 0"));
         }
-        if let Some(default_value) = &element.default_value {
-            let default_type = element.parameter_type.or_else(|| element.value.as_ref().map(Value::type_of)).unwrap_or_else(|| default_value.type_of());
-            let low = element.minimum.as_ref().and_then(numeric);
-            let high = element.maximum.as_ref().and_then(numeric);
+        if let Some(default_value) = &parameter.default_value {
+            let default_type = parameter.parameter_type.or_else(|| parameter.value.as_ref().map(Value::type_of)).unwrap_or_else(|| default_value.type_of());
+            let low = parameter.minimum.as_ref().and_then(numeric);
+            let high = parameter.maximum.as_ref().and_then(numeric);
             if !fits(default_type, default_value) {
                 problems.push(format!("{at}: a default {default_value:?} for type {default_type}"));
             } else if numeric(default_value).is_some_and(|number| low.is_some_and(|low| number < low) || high.is_some_and(|high| number > high)) {
                 problems.push(format!("{at}: a default out of range"));
             }
         }
-        let Some(value) = &element.value else { continue };
-        let value_type = element.parameter_type.unwrap_or_else(|| value.type_of());
+        let Some(value) = &parameter.value else { continue };
+        let value_type = parameter.parameter_type.unwrap_or_else(|| value.type_of());
         if !fits(value_type, value) {
             problems.push(format!("{at}: a {value:?} for type {value_type}"));
             continue;
         }
         if value_type == glow::TYPE_ENUM {
-            let entries: BTreeSet<i64> = if !element.enum_map.is_empty() {
-                element.enum_map.iter().map(|pair| pair.1).collect()
+            let entries: BTreeSet<i64> = if !parameter.enum_map.is_empty() {
+                parameter.enum_map.iter().map(|pair| pair.1).collect()
             } else {
-                element.enumeration.as_ref().map(|enumeration| (0..enumeration.split('\n').count() as i64).collect()).unwrap_or_default()
+                parameter.enumeration.as_ref().map(|enumeration| (0..enumeration.split('\n').count() as i64).collect()).unwrap_or_default()
             };
             if let Value::Integer(index) = value {
                 if entries.is_empty() {
@@ -305,12 +305,12 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
                 }
             }
         }
-        if let (Some(number), Some(low)) = (numeric(value), element.minimum.as_ref().and_then(numeric)) {
+        if let (Some(number), Some(low)) = (numeric(value), parameter.minimum.as_ref().and_then(numeric)) {
             if number < low {
                 problems.push(format!("{at}: {number} under its minimum {low}"));
             }
         }
-        if let (Some(number), Some(high)) = (numeric(value), element.maximum.as_ref().and_then(numeric)) {
+        if let (Some(number), Some(high)) = (numeric(value), parameter.maximum.as_ref().and_then(numeric)) {
             if number > high {
                 problems.push(format!("{at}: {number} over its maximum {high}"));
             }
@@ -321,36 +321,36 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
     // Matrices.
     let mut problems = Vec::new();
     let mut matrix_count = 0;
-    for element in tree.values().filter(|element| element.kind == Kind::Matrix) {
+    for (element, matrix) in tree.values().filter_map(|element| Some((element, element.matrix()?))) {
         matrix_count += 1;
         let at = dotted(&element.path);
-        let targets: BTreeSet<u32> = element.targets.clone().unwrap_or_default().into_iter().collect();
-        let sources: BTreeSet<u32> = element.sources.clone().unwrap_or_default().into_iter().collect();
-        if element.addressing_mode == Some(1) || element.targets.is_some() {
-            if let Some(counted) = element.target_count.filter(|counted| element.targets.is_some() && *counted as usize != targets.len()) {
+        let targets: BTreeSet<u32> = matrix.targets.clone().unwrap_or_default().into_iter().collect();
+        let sources: BTreeSet<u32> = matrix.sources.clone().unwrap_or_default().into_iter().collect();
+        if matrix.addressing_mode == Some(1) || matrix.targets.is_some() {
+            if let Some(counted) = matrix.target_count.filter(|counted| matrix.targets.is_some() && *counted as usize != targets.len()) {
                 problems.push(format!("{at}: targetCount {counted}, {} targets listed", targets.len()));
             }
-            if let Some(counted) = element.source_count.filter(|counted| element.sources.is_some() && *counted as usize != sources.len()) {
+            if let Some(counted) = matrix.source_count.filter(|counted| matrix.sources.is_some() && *counted as usize != sources.len()) {
                 problems.push(format!("{at}: sourceCount {counted}, {} sources listed", sources.len()));
             }
         }
-        let linear = element.addressing_mode.unwrap_or(0) == 0 && element.targets.is_none();
-        for connection in &element.connections {
-            let target_known = if linear { element.target_count.is_none_or(|counted| (connection.target as i64) < counted) } else { targets.contains(&connection.target) };
+        let linear = matrix.addressing_mode.unwrap_or(0) == 0 && matrix.targets.is_none();
+        for connection in &matrix.connections {
+            let target_known = if linear { matrix.target_count.is_none_or(|counted| (connection.target as i64) < counted) } else { targets.contains(&connection.target) };
             if !target_known {
                 problems.push(format!("{at}: a connection to target {} it does not have", connection.target));
             }
             for source in &connection.sources {
-                let source_known = if linear { element.source_count.is_none_or(|counted| (*source as i64) < counted) } else { sources.contains(source) };
+                let source_known = if linear { matrix.source_count.is_none_or(|counted| (*source as i64) < counted) } else { sources.contains(source) };
                 if !source_known {
                     problems.push(format!("{at}: target {} from source {source} it does not have", connection.target));
                 }
             }
-            if element.matrix_type == Some(glow::ONE_TO_MANY) && connection.sources.len() > 1 {
+            if matrix.matrix_type == Some(glow::ONE_TO_MANY) && connection.sources.len() > 1 {
                 problems.push(format!("{at}: oneToN, but target {} has {} sources", connection.target, connection.sources.len()));
             }
         }
-        for (base, _) in &element.labels {
+        for (base, _) in &matrix.labels {
             if !tree.contains_key(base) {
                 problems.push(format!("{at}: labels at {} not in the tree", dotted(base)));
             }
@@ -360,9 +360,9 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
 
     // Functions.
     let mut problems = Vec::new();
-    let functions: Vec<&Element> = tree.values().filter(|element| element.kind == Kind::Function).collect();
+    let functions: Vec<&Element> = tree.values().filter(|element| element.kind() == Kind::Function).collect();
     for function in &functions {
-        if function.arguments.is_none() && function.result.is_none() {
+        if function.function().is_some_and(|contents| contents.arguments.is_none() && contents.result.is_none()) {
             problems.push(format!("{}: arguments and result not described", dotted(&function.path)));
         }
     }
@@ -375,8 +375,8 @@ pub fn check_tree(tree: &BTreeMap<Vec<u32>, Element>) -> Vec<Check> {
 /// Why: a consumer cannot read a shared stream without good descriptors.
 fn check_streams(tree: &BTreeMap<Vec<u32>, Element>, lengths: &BTreeMap<i64, usize>) -> Check {
     let mut streams: BTreeMap<i64, Vec<&Element>> = BTreeMap::new();
-    for element in tree.values().filter(|element| element.kind == Kind::Parameter) {
-        if let Some(identifier) = element.stream_identifier {
+    for element in tree.values() {
+        if let Some(identifier) = element.parameter().and_then(|parameter| parameter.stream_identifier) {
             streams.entry(identifier).or_default().push(element);
         }
     }
@@ -384,7 +384,7 @@ fn check_streams(tree: &BTreeMap<Vec<u32>, Element>, lengths: &BTreeMap<i64, usi
     for (identifier, parameters) in &streams {
         for element in parameters {
             let at = dotted(&element.path);
-            let Some((format, offset)) = element.stream_descriptor else {
+            let Some((format, offset)) = element.parameter().and_then(|parameter| parameter.stream_descriptor) else {
                 if parameters.len() > 1 {
                     problems.push(format!("{at}: shares stream {identifier} with no stream descriptor"));
                 }
