@@ -261,23 +261,19 @@ pub enum ParametersLocation {
     Inline(i64),
 }
 
-/// One element: all the fields that a kind can carry (the others stay None).
-///
-/// Why: one type for each kind keeps the tree, the reader and the writer simple.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Element {
-    pub kind: Kind,
-    pub path: Vec<u32>,
-    pub identifier: Option<String>,
-    pub description: Option<String>,
-    pub is_online: Option<bool>,
-    /// A node: the root of a device's tree inside a bigger tree.
+/// What a node carries beside the fields of every element.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NodeContents {
+    /// The root of a device's tree inside a bigger tree.
     pub is_root: Option<bool>,
-    /// The schemas that a node, parameter or matrix complies with, one on each line.
+    pub is_online: Option<bool>,
+    /// The schemas that the node complies with, one on each line.
     pub schema_identifiers: Option<String>,
-    /// The path of the template of the element.
-    pub template_reference: Option<Vec<u32>>,
-    // Parameter fields.
+}
+
+/// What a parameter carries beside the fields of every element.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ParameterContents {
     pub value: Option<Value>,
     pub minimum: Option<Value>,
     pub maximum: Option<Value>,
@@ -296,7 +292,14 @@ pub struct Element {
     pub stream_identifier: Option<i64>,
     /// Where the value is in an octet stream entry: (the StreamFormat number, the byte offset).
     pub stream_descriptor: Option<(i64, i64)>,
-    // Matrix fields.
+    pub is_online: Option<bool>,
+    /// The schemas that the parameter complies with, one on each line.
+    pub schema_identifiers: Option<String>,
+}
+
+/// What a matrix carries beside the fields of every element.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MatrixContents {
     pub matrix_type: Option<i64>,
     pub addressing_mode: Option<i64>,
     pub target_count: Option<i64>,
@@ -307,14 +310,96 @@ pub struct Element {
     /// The number of the gain parameter of a connection, in the parameters of the matrix.
     pub gain_parameter_number: Option<i64>,
     pub labels: Vec<(Vec<u32>, String)>,
+    /// The schemas that the matrix complies with, one on each line.
+    pub schema_identifiers: Option<String>,
     pub targets: Option<Vec<u32>>,
     pub sources: Option<Vec<u32>>,
     pub connections: Vec<Connection>,
-    // Function fields.
+}
+
+/// What a function carries beside the fields of every element.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FunctionContents {
     pub arguments: Option<Vec<(i64, String)>>,
     pub result: Option<Vec<(i64, String)>>,
-    /// Template field: the element that the template defines, then each element below it.
-    pub template: Vec<Element>,
+}
+
+/// What a template definition carries beside the fields of every element.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TemplateContents {
+    /// The element that the template defines, then each element below it.
+    pub elements: Vec<Element>,
+}
+
+/// The fields of one kind of element. Why: an element carries the fields of its own kind only.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Contents {
+    Node(NodeContents),
+    Parameter(ParameterContents),
+    Matrix(MatrixContents),
+    Function(FunctionContents),
+    Template(TemplateContents),
+}
+
+impl Contents {
+    /// Gives the contents of `kind` with no field set. Why: an element starts so.
+    pub fn empty(kind: Kind) -> Contents {
+        match kind {
+            Kind::Node => Contents::Node(NodeContents::default()),
+            Kind::Parameter => Contents::Parameter(ParameterContents::default()),
+            Kind::Matrix => Contents::Matrix(MatrixContents::default()),
+            Kind::Function => Contents::Function(FunctionContents::default()),
+            Kind::Template => Contents::Template(TemplateContents::default()),
+        }
+    }
+
+    /// Takes each field that `new` carries in place of the old one. Contents of another kind replace these whole.
+    ///
+    /// Why: a provider can send only the fields that changed.
+    pub fn update(&mut self, new: &Contents) {
+        macro_rules! over {
+            ($old:ident, $new:ident, $($field:ident),*) => {{ $( if $new.$field.is_some() { $old.$field = $new.$field.clone(); } )* }};
+        }
+        match (self, new) {
+            (Contents::Node(old), Contents::Node(new)) => over!(old, new, is_root, is_online, schema_identifiers),
+            (Contents::Parameter(old), Contents::Parameter(new)) => {
+                over!(old, new, value, minimum, maximum, access, format, enumeration, step, parameter_type, factor, formula, default_value, stream_identifier, stream_descriptor, is_online, schema_identifiers);
+                if !new.enum_map.is_empty() {
+                    old.enum_map = new.enum_map.clone();
+                }
+            }
+            (Contents::Matrix(old), Contents::Matrix(new)) => {
+                over!(old, new, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, parameters_location, gain_parameter_number, schema_identifiers, targets, sources);
+                if !new.labels.is_empty() {
+                    old.labels = new.labels.clone();
+                }
+                // Connections: each target in the message replaces that target's connection.
+                for connection in &new.connections {
+                    old.connections.retain(|kept| kept.target != connection.target);
+                    old.connections.push(connection.clone());
+                }
+                old.connections.sort_by_key(|connection| connection.target);
+            }
+            (Contents::Function(old), Contents::Function(new)) => over!(old, new, arguments, result),
+            (Contents::Template(old), Contents::Template(new)) => {
+                if !new.elements.is_empty() {
+                    old.elements = new.elements.clone();
+                }
+            }
+            (old, new) => *old = new.clone(),
+        }
+    }
+}
+
+/// One element: the fields that every kind shares, and the contents of its own kind.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Element {
+    pub path: Vec<u32>,
+    pub identifier: Option<String>,
+    pub description: Option<String>,
+    /// The path of the template of the element.
+    pub template_reference: Option<Vec<u32>>,
+    pub contents: Contents,
     /// The children sent with it (nested, by number).
     pub children: Vec<Element>,
 }
@@ -322,19 +407,72 @@ pub struct Element {
 impl Element {
     /// Gives an element with an identifier and no other fields. Why: the tree builds each element from it.
     pub fn new(kind: Kind, path: Vec<u32>, identifier: &str) -> Element {
-        Element {
-            kind, path, identifier: Some(identifier.to_string()), description: None, is_online: None, is_root: None, schema_identifiers: None, template_reference: None,
-            factor: None, formula: None, default_value: None, parameters_location: None, gain_parameter_number: None, value: None, minimum: None, maximum: None,
-            access: None, format: None, enumeration: None, step: None, parameter_type: None, enum_map: Vec::new(), stream_identifier: None, stream_descriptor: None, matrix_type: None,
-            addressing_mode: None, target_count: None, source_count: None, maximum_total: None, maximum_per_target: None, labels: Vec::new(),
-            targets: None, sources: None, connections: Vec::new(), arguments: None, result: None, template: Vec::new(), children: Vec::new(),
-        }
+        Element::with_contents(path, identifier, Contents::empty(kind))
+    }
+    /// Gives an element with an identifier and the contents of its kind.
+    pub fn with_contents(path: Vec<u32>, identifier: &str, contents: Contents) -> Element {
+        Element { path, identifier: Some(identifier.to_string()), description: None, template_reference: None, contents, children: Vec::new() }
     }
     /// Gives an element with no identifier. Why: commands and writes name an element by its path only.
     pub fn bare(kind: Kind, path: Vec<u32>) -> Element {
         let mut element = Element::new(kind, path, "");
         element.identifier = None;
         element
+    }
+    /// Gives the kind that the contents are of.
+    pub fn kind(&self) -> Kind {
+        match self.contents {
+            Contents::Node(_) => Kind::Node,
+            Contents::Parameter(_) => Kind::Parameter,
+            Contents::Matrix(_) => Kind::Matrix,
+            Contents::Function(_) => Kind::Function,
+            Contents::Template(_) => Kind::Template,
+        }
+    }
+    /// Gives the node's fields (None: not a node).
+    pub fn node(&self) -> Option<&NodeContents> {
+        if let Contents::Node(node) = &self.contents { Some(node) } else { None }
+    }
+    /// Gives the parameter's fields (None: not a parameter).
+    pub fn parameter(&self) -> Option<&ParameterContents> {
+        if let Contents::Parameter(parameter) = &self.contents { Some(parameter) } else { None }
+    }
+    /// Gives the parameter's fields to change (None: not a parameter).
+    pub fn parameter_to_change(&mut self) -> Option<&mut ParameterContents> {
+        if let Contents::Parameter(parameter) = &mut self.contents { Some(parameter) } else { None }
+    }
+    /// Gives the matrix's fields (None: not a matrix).
+    pub fn matrix(&self) -> Option<&MatrixContents> {
+        if let Contents::Matrix(matrix) = &self.contents { Some(matrix) } else { None }
+    }
+    /// Gives the matrix's fields to change (None: not a matrix).
+    pub fn matrix_to_change(&mut self) -> Option<&mut MatrixContents> {
+        if let Contents::Matrix(matrix) = &mut self.contents { Some(matrix) } else { None }
+    }
+    /// Gives the function's fields (None: not a function).
+    pub fn function(&self) -> Option<&FunctionContents> {
+        if let Contents::Function(function) = &self.contents { Some(function) } else { None }
+    }
+    /// Gives the elements that a template defines (none: not a template).
+    pub fn template(&self) -> &[Element] {
+        if let Contents::Template(template) = &self.contents { &template.elements } else { &[] }
+    }
+    /// Says whether a node or a parameter is online (None: not said, or another kind).
+    pub fn is_online(&self) -> Option<bool> {
+        match &self.contents {
+            Contents::Node(node) => node.is_online,
+            Contents::Parameter(parameter) => parameter.is_online,
+            _ => None,
+        }
+    }
+    /// Gives the schemas of a node, a parameter or a matrix.
+    pub fn schema_identifiers(&self) -> Option<&String> {
+        match &self.contents {
+            Contents::Node(node) => node.schema_identifiers.as_ref(),
+            Contents::Parameter(parameter) => parameter.schema_identifiers.as_ref(),
+            Contents::Matrix(matrix) => matrix.schema_identifiers.as_ref(),
+            _ => None,
+        }
     }
     /// Gives the last number of the path (0 for the root). Why: a nested element goes out with its number.
     pub fn number(&self) -> u32 {
@@ -347,7 +485,7 @@ impl Element {
     }
 
     /// Gives the contents SET of the element (None when it has no field). Why: `tlv` puts it in field [1].
-    fn contents(&self) -> Option<Tlv> {
+    fn contents_set(&self) -> Option<Tlv> {
         let mut fields: Vec<Tlv> = Vec::new();
         let text_field = |field_number: u32, optional_text: &Option<String>| optional_text.as_ref().map(|text| Tlv::context_field(field_number, Tlv::utf8(text)));
         let integer_field = |field_number: u32, optional_integer: Option<i64>| optional_integer.map(|integer| Tlv::context_field(field_number, Tlv::integer(integer)));
@@ -355,71 +493,71 @@ impl Element {
         fields.extend(text_field(0, &self.identifier));
         fields.extend(text_field(1, &self.description));
         let reference_field = |field_number: u32| self.template_reference.as_ref().map(|path| Tlv::context_field(field_number, Tlv::relative_oid(path)));
-        match self.kind {
-            Kind::Node => {
-                fields.extend(self.is_root.map(|is_root| Tlv::context_field(2, Tlv::boolean(is_root))));
-                fields.extend(self.is_online.map(|online| Tlv::context_field(3, Tlv::boolean(online))));
-                fields.extend(text_field(4, &self.schema_identifiers));
+        match &self.contents {
+            Contents::Node(node) => {
+                fields.extend(node.is_root.map(|is_root| Tlv::context_field(2, Tlv::boolean(is_root))));
+                fields.extend(node.is_online.map(|online| Tlv::context_field(3, Tlv::boolean(online))));
+                fields.extend(text_field(4, &node.schema_identifiers));
                 fields.extend(reference_field(5));
             }
-            Kind::Parameter => {
-                fields.extend(value_field(2, &self.value));
-                fields.extend(value_field(3, &self.minimum));
-                fields.extend(value_field(4, &self.maximum));
-                fields.extend(integer_field(5, self.access));
-                fields.extend(text_field(6, &self.format));
-                fields.extend(text_field(7, &self.enumeration));
-                fields.extend(integer_field(8, self.factor));
-                fields.extend(text_field(10, &self.formula));
-                fields.extend(value_field(12, &self.default_value));
-                fields.extend(text_field(17, &self.schema_identifiers));
+            Contents::Parameter(parameter) => {
+                fields.extend(value_field(2, &parameter.value));
+                fields.extend(value_field(3, &parameter.minimum));
+                fields.extend(value_field(4, &parameter.maximum));
+                fields.extend(integer_field(5, parameter.access));
+                fields.extend(text_field(6, &parameter.format));
+                fields.extend(text_field(7, &parameter.enumeration));
+                fields.extend(integer_field(8, parameter.factor));
+                fields.extend(text_field(10, &parameter.formula));
+                fields.extend(value_field(12, &parameter.default_value));
+                fields.extend(text_field(17, &parameter.schema_identifiers));
                 fields.extend(reference_field(18));
-                fields.extend(self.is_online.map(|online| Tlv::context_field(9, Tlv::boolean(online))));
-                fields.extend(value_field(11, &self.step));
-                fields.extend(integer_field(13, self.parameter_type));
-                fields.extend(integer_field(14, self.stream_identifier));
-                fields.extend(self.stream_descriptor.map(|(format, offset)| Tlv::context_field(16, Tlv::application(STREAM_DESCRIPTION, vec![Tlv::context_field(0, Tlv::integer(format)), Tlv::context_field(1, Tlv::integer(offset))]))));
-                if !self.enum_map.is_empty() {
-                    let pairs = self.enum_map.iter().map(|(name, number)| Tlv::context_field(0, Tlv::application(STRING_INTEGER_PAIR, vec![Tlv::context_field(0, Tlv::utf8(name)), Tlv::context_field(1, Tlv::integer(*number))]))).collect();
+                fields.extend(parameter.is_online.map(|online| Tlv::context_field(9, Tlv::boolean(online))));
+                fields.extend(value_field(11, &parameter.step));
+                fields.extend(integer_field(13, parameter.parameter_type));
+                fields.extend(integer_field(14, parameter.stream_identifier));
+                fields.extend(parameter.stream_descriptor.map(|(format, offset)| Tlv::context_field(16, Tlv::application(STREAM_DESCRIPTION, vec![Tlv::context_field(0, Tlv::integer(format)), Tlv::context_field(1, Tlv::integer(offset))]))));
+                if !parameter.enum_map.is_empty() {
+                    let pairs = parameter.enum_map.iter().map(|(name, number)| Tlv::context_field(0, Tlv::application(STRING_INTEGER_PAIR, vec![Tlv::context_field(0, Tlv::utf8(name)), Tlv::context_field(1, Tlv::integer(*number))]))).collect();
                     fields.push(Tlv::context_field(15, Tlv::application(STRING_INTEGER_COLLECTION, pairs)));
                 }
             }
-            Kind::Matrix => {
-                fields.extend(integer_field(2, self.matrix_type));
-                fields.extend(integer_field(3, self.addressing_mode));
-                fields.extend(integer_field(4, self.target_count));
-                fields.extend(integer_field(5, self.source_count));
-                fields.extend(integer_field(6, self.maximum_total));
-                fields.extend(integer_field(7, self.maximum_per_target));
-                fields.extend(self.parameters_location.as_ref().map(|location| {
+            Contents::Matrix(matrix) => {
+                fields.extend(integer_field(2, matrix.matrix_type));
+                fields.extend(integer_field(3, matrix.addressing_mode));
+                fields.extend(integer_field(4, matrix.target_count));
+                fields.extend(integer_field(5, matrix.source_count));
+                fields.extend(integer_field(6, matrix.maximum_total));
+                fields.extend(integer_field(7, matrix.maximum_per_target));
+                fields.extend(matrix.parameters_location.as_ref().map(|location| {
                     Tlv::context_field(8, match location {
                         ParametersLocation::BasePath(path) => Tlv::relative_oid(path),
                         ParametersLocation::Inline(number) => Tlv::integer(*number),
                     })
                 }));
-                fields.extend(integer_field(9, self.gain_parameter_number));
-                fields.extend(text_field(11, &self.schema_identifiers));
+                fields.extend(integer_field(9, matrix.gain_parameter_number));
+                fields.extend(text_field(11, &matrix.schema_identifiers));
                 fields.extend(reference_field(12));
-                if !self.labels.is_empty() {
-                    let label_list = self.labels.iter().map(|(base_path, description)| Tlv::context_field(0, Tlv::application(LABEL, vec![Tlv::context_field(0, Tlv::relative_oid(base_path)), Tlv::context_field(1, Tlv::utf8(description))]))).collect();
+                if !matrix.labels.is_empty() {
+                    let label_list = matrix.labels.iter().map(|(base_path, description)| Tlv::context_field(0, Tlv::application(LABEL, vec![Tlv::context_field(0, Tlv::relative_oid(base_path)), Tlv::context_field(1, Tlv::utf8(description))]))).collect();
                     fields.push(Tlv::context_field(10, Tlv::sequence(label_list)));
                 }
             }
-            Kind::Function => {
+            Contents::Function(function) => {
                 let tuple = |tuple_items: &Vec<(i64, String)>| Tlv::sequence(tuple_items.iter().map(|(item_type, name)| Tlv::context_field(0, Tlv::application(TUPLE_ITEM, vec![Tlv::context_field(0, Tlv::integer(*item_type)), Tlv::context_field(1, Tlv::utf8(name))]))).collect());
-                fields.extend(self.arguments.as_ref().map(|arguments| Tlv::context_field(2, tuple(arguments))));
-                fields.extend(self.result.as_ref().map(|result_items| Tlv::context_field(3, tuple(result_items))));
+                fields.extend(function.arguments.as_ref().map(|arguments| Tlv::context_field(2, tuple(arguments))));
+                fields.extend(function.result.as_ref().map(|result_items| Tlv::context_field(3, tuple(result_items))));
                 fields.extend(reference_field(4));
             }
             // A template has no contents SET: `tlv` writes its fields.
-            Kind::Template => return None,
+            Contents::Template(_) => return None,
         }
         (!fields.is_empty()).then(|| Tlv::set(fields))
     }
 
     /// Gives the element as Glow: qualified (its whole path) or nested (its number). Why: both forms are sent.
     pub fn tlv(&self, qualified: bool) -> Tlv {
-        let tag = match (self.kind, qualified) {
+        let tag = match (self.kind(), qualified) {
             (Kind::Node, false) => NODE,
             (Kind::Node, true) => QUALIFIED_NODE,
             (Kind::Parameter, false) => PARAMETER,
@@ -432,11 +570,11 @@ impl Element {
             (Kind::Template, true) => QUALIFIED_TEMPLATE,
         };
         let mut fields = vec![if qualified { Tlv::context_field(0, Tlv::relative_oid(&self.path)) } else { Tlv::context_field(0, Tlv::integer(self.number() as i64)) }];
-        fields.extend(self.contents().map(|contents| Tlv::context_field(1, contents)));
-        if self.kind == Kind::Template {
-            if let Some(defined) = self.template.first() {
+        fields.extend(self.contents_set().map(|set| Tlv::context_field(1, set)));
+        if let Contents::Template(template) = &self.contents {
+            if let Some(defined) = template.elements.first() {
                 let mut element = defined.clone();
-                element.children = self.template[1..].iter().filter(|below| below.path.len() == element.path.len() + 1).cloned().collect();
+                element.children = template.elements[1..].iter().filter(|below| below.path.len() == element.path.len() + 1).cloned().collect();
                 fields.push(Tlv::context_field(1, element.tlv(false)));
             }
             fields.extend(self.description.as_ref().map(|description| Tlv::context_field(2, Tlv::utf8(description))));
@@ -444,12 +582,12 @@ impl Element {
         if !self.children.is_empty() {
             fields.push(Tlv::context_field(2, collection(self.children.iter().map(|child| child.tlv(false)).collect())));
         }
-        if self.kind == Kind::Matrix {
+        if let Contents::Matrix(matrix) = &self.contents {
             let numbered = |tag: u32, numbers: &Vec<u32>| Tlv::sequence(numbers.iter().map(|number| Tlv::context_field(0, Tlv::application(tag, vec![Tlv::context_field(0, Tlv::integer(*number as i64))]))).collect());
-            fields.extend(self.targets.as_ref().map(|targets| Tlv::context_field(3, numbered(TARGET, targets))));
-            fields.extend(self.sources.as_ref().map(|sources| Tlv::context_field(4, numbered(SOURCE, sources))));
-            if !self.connections.is_empty() {
-                let connection_list = self.connections.iter().map(|connection| Tlv::context_field(0, connection_tlv(connection))).collect();
+            fields.extend(matrix.targets.as_ref().map(|targets| Tlv::context_field(3, numbered(TARGET, targets))));
+            fields.extend(matrix.sources.as_ref().map(|sources| Tlv::context_field(4, numbered(SOURCE, sources))));
+            if !matrix.connections.is_empty() {
+                let connection_list = matrix.connections.iter().map(|connection| Tlv::context_field(0, connection_tlv(connection))).collect();
                 fields.push(Tlv::context_field(5, Tlv::sequence(connection_list)));
             }
         }
@@ -460,60 +598,65 @@ impl Element {
     pub fn json(&self) -> JsonValue {
         let mut map = serde_json::Map::new();
         map.insert("path".into(), json!(self.path));
-        map.insert("kind".into(), json!(self.kind.name()));
+        map.insert("kind".into(), json!(self.kind().name()));
+        let (node, parameter, matrix, function) = (self.node(), self.parameter(), self.matrix(), self.function());
         let mut put = |key: &str, value: JsonValue| {
             if !value.is_null() {
                 map.insert(key.into(), value);
             }
         };
-        put("identifier", json!(self.identifier.as_ref().or_else(|| self.template.first().and_then(|defined| defined.identifier.as_ref()))));
-        if !self.template.is_empty() {
-            put("template", json!(self.template.iter().map(Element::json).collect::<Vec<_>>()));
+        put("identifier", json!(self.identifier.as_ref().or_else(|| self.template().first().and_then(|defined| defined.identifier.as_ref()))));
+        if !self.template().is_empty() {
+            put("template", json!(self.template().iter().map(Element::json).collect::<Vec<_>>()));
         }
         put("description", json!(self.description));
-        put("isOnline", json!(self.is_online));
-        put("isRoot", json!(self.is_root));
-        put("schemaIdentifiers", json!(self.schema_identifiers));
+        put("isOnline", json!(self.is_online()));
+        put("isRoot", json!(node.and_then(|node| node.is_root)));
+        put("schemaIdentifiers", json!(self.schema_identifiers()));
         put("templateReference", json!(self.template_reference));
-        put("factor", json!(self.factor));
-        put("formula", json!(self.formula));
-        put("default", self.default_value.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
-        put("parametersLocation", match &self.parameters_location {
+        put("factor", json!(parameter.and_then(|parameter| parameter.factor)));
+        put("formula", json!(parameter.and_then(|parameter| parameter.formula.as_ref())));
+        put("default", parameter.and_then(|parameter| parameter.default_value.as_ref()).map(Value::json).unwrap_or(JsonValue::Null));
+        put("parametersLocation", match matrix.and_then(|matrix| matrix.parameters_location.as_ref()) {
             Some(ParametersLocation::BasePath(path)) => json!(path),
             Some(ParametersLocation::Inline(number)) => json!(number),
             None => JsonValue::Null,
         });
-        put("gainParameterNumber", json!(self.gain_parameter_number));
-        put("value", self.value.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
-        put("minimum", self.minimum.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
-        put("maximum", self.maximum.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
-        put("step", self.step.as_ref().map(Value::json).unwrap_or(JsonValue::Null));
-        put("access", json!(self.access));
-        put("format", json!(self.format));
-        put("type", json!(self.parameter_type));
-        put("streamIdentifier", json!(self.stream_identifier));
-        put("streamDescriptor", json!(self.stream_descriptor.map(|(format, offset)| json!({"format": format, "offset": offset}))));
-        let names: Vec<(String, i64)> = if !self.enum_map.is_empty() {
-            self.enum_map.clone()
-        } else {
-            self.enumeration.as_ref().map(|enumeration| enumeration.split('\n').enumerate().map(|(index, name)| (name.to_string(), index as i64)).collect()).unwrap_or_default()
+        put("gainParameterNumber", json!(matrix.and_then(|matrix| matrix.gain_parameter_number)));
+        put("value", parameter.and_then(|parameter| parameter.value.as_ref()).map(Value::json).unwrap_or(JsonValue::Null));
+        put("minimum", parameter.and_then(|parameter| parameter.minimum.as_ref()).map(Value::json).unwrap_or(JsonValue::Null));
+        put("maximum", parameter.and_then(|parameter| parameter.maximum.as_ref()).map(Value::json).unwrap_or(JsonValue::Null));
+        put("step", parameter.and_then(|parameter| parameter.step.as_ref()).map(Value::json).unwrap_or(JsonValue::Null));
+        put("access", json!(parameter.and_then(|parameter| parameter.access)));
+        put("format", json!(parameter.and_then(|parameter| parameter.format.as_ref())));
+        put("type", json!(parameter.and_then(|parameter| parameter.parameter_type)));
+        put("streamIdentifier", json!(parameter.and_then(|parameter| parameter.stream_identifier)));
+        put("streamDescriptor", json!(parameter.and_then(|parameter| parameter.stream_descriptor).map(|(format, offset)| json!({"format": format, "offset": offset}))));
+        let names: Vec<(String, i64)> = match parameter {
+            Some(parameter) if !parameter.enum_map.is_empty() => parameter.enum_map.clone(),
+            Some(parameter) => parameter.enumeration.as_ref().map(|enumeration| enumeration.split('\n').enumerate().map(|(index, name)| (name.to_string(), index as i64)).collect()).unwrap_or_default(),
+            None => Vec::new(),
         };
         if !names.is_empty() {
             put("enum", json!(names.iter().map(|(name, number)| json!([name, number])).collect::<Vec<_>>()));
         }
-        put("matrixType", json!(self.matrix_type));
-        put("targetCount", json!(self.target_count));
-        put("sourceCount", json!(self.source_count));
-        if !self.labels.is_empty() {
-            put("labels", json!(self.labels.iter().map(|(base_path, description)| json!({"basePath": base_path, "description": description})).collect::<Vec<_>>()));
+        if let Some(matrix) = matrix {
+            put("matrixType", json!(matrix.matrix_type));
+            put("targetCount", json!(matrix.target_count));
+            put("sourceCount", json!(matrix.source_count));
+            if !matrix.labels.is_empty() {
+                put("labels", json!(matrix.labels.iter().map(|(base_path, description)| json!({"basePath": base_path, "description": description})).collect::<Vec<_>>()));
+            }
+            put("targets", json!(matrix.targets));
+            put("sources", json!(matrix.sources));
+            if !matrix.connections.is_empty() {
+                put("connections", json!(matrix.connections.iter().map(|connection| json!({"target": connection.target, "sources": connection.sources, "disposition": connection.disposition})).collect::<Vec<_>>()));
+            }
         }
-        put("targets", json!(self.targets));
-        put("sources", json!(self.sources));
-        if !self.connections.is_empty() {
-            put("connections", json!(self.connections.iter().map(|connection| json!({"target": connection.target, "sources": connection.sources, "disposition": connection.disposition})).collect::<Vec<_>>()));
+        if let Some(function) = function {
+            put("arguments", json!(function.arguments.as_ref().map(|arguments| arguments.iter().map(|(argument_type, name)| json!({"type": argument_type, "name": name})).collect::<Vec<_>>())));
+            put("result", json!(function.result.as_ref().map(|result_items| result_items.iter().map(|(result_type, name)| json!({"type": result_type, "name": name})).collect::<Vec<_>>())));
         }
-        put("arguments", json!(self.arguments.as_ref().map(|arguments| arguments.iter().map(|(argument_type, name)| json!({"type": argument_type, "name": name})).collect::<Vec<_>>())));
-        put("result", json!(self.result.as_ref().map(|result_items| result_items.iter().map(|(result_type, name)| json!({"type": result_type, "name": name})).collect::<Vec<_>>())));
         JsonValue::Object(map)
     }
 }
@@ -561,8 +704,7 @@ pub fn command(path: &[u32], kind: Kind, command_number: i64, invocation: Option
     if path.is_empty() {
         return root(vec![command_item]);
     }
-    let mut element = Element::bare(kind, path.to_vec());
-    element.kind = kind;
+    let element = Element::bare(kind, path.to_vec());
     let mut element_tlv = element.tlv(true);
     if let ber::TlvValue::Constructed(children) = &mut element_tlv.value {
         children.push(Tlv::context_field(2, collection(vec![command_item])));
@@ -572,8 +714,9 @@ pub fn command(path: &[u32], kind: Kind, command_number: i64, invocation: Option
 
 /// Gives a matrix connection change: `target` gets `sources` by `operation`. Why: the viewer changes crosspoints.
 pub fn connect(path: &[u32], target: u32, sources: &[u32], operation: i64) -> Vec<u8> {
+    let connections = vec![Connection { target, sources: sources.to_vec(), operation: Some(operation), disposition: None }];
     let mut matrix = Element::bare(Kind::Matrix, path.to_vec());
-    matrix.connections = vec![Connection { target, sources: sources.to_vec(), operation: Some(operation), disposition: None }];
+    matrix.contents = Contents::Matrix(MatrixContents { connections, ..MatrixContents::default() });
     elements(&[matrix])
 }
 
@@ -623,7 +766,7 @@ pub fn stream_value(format: i64, offset: i64, octets: &[u8]) -> Option<Value> {
 // ---- reading ----
 
 /// One item that a Glow message held. Why: the provider and the consumer act on each kind.
-// An Element is 576 bytes, the others 65: a message holds a few items, read and dropped at once, so no box.
+// An Element is far larger than the other items. A message holds a few items, read and dropped at once, so no box.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -759,7 +902,8 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
         if let Some(definition) = element_tlv.field(1) {
             let mut inside = Decoded::default();
             walk(definition, &path[..path.len() - 1], None, &mut inside);
-            element.template = inside.items.into_iter().filter_map(|item| if let Item::Element(defined) = item { Some(defined) } else { None }).collect();
+            let elements = inside.items.into_iter().filter_map(|item| if let Item::Element(defined) = item { Some(defined) } else { None }).collect();
+            element.contents = Contents::Template(TemplateContents { elements });
             for warning in inside.warnings {
                 out.warn(warning);
             }
@@ -774,64 +918,67 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
         element.identifier = text_field(0);
         element.description = text_field(1);
         let reference_field = |field_number| contents.field(field_number).and_then(Tlv::as_relative_oid);
-        match kind {
-            Kind::Node => {
-                element.is_root = contents.field(2).and_then(Tlv::as_boolean);
-                element.is_online = contents.field(3).and_then(Tlv::as_boolean);
-                element.schema_identifiers = text_field(4);
-                element.template_reference = reference_field(5);
+        element.template_reference = match kind {
+            Kind::Node => reference_field(5),
+            Kind::Parameter => reference_field(18),
+            Kind::Matrix => reference_field(12),
+            Kind::Function => reference_field(4),
+            Kind::Template => None,
+        };
+        match &mut element.contents {
+            Contents::Node(node) => {
+                node.is_root = contents.field(2).and_then(Tlv::as_boolean);
+                node.is_online = contents.field(3).and_then(Tlv::as_boolean);
+                node.schema_identifiers = text_field(4);
             }
-            Kind::Parameter => {
-                element.value = value_field(2);
-                element.minimum = value_field(3);
-                element.maximum = value_field(4);
-                element.access = integer_field(5);
-                element.format = text_field(6);
-                element.enumeration = text_field(7);
-                element.factor = integer_field(8);
-                element.formula = text_field(10);
-                element.default_value = value_field(12);
-                element.schema_identifiers = text_field(17);
-                element.template_reference = reference_field(18);
-                element.is_online = contents.field(9).and_then(Tlv::as_boolean);
-                element.step = value_field(11);
-                element.parameter_type = integer_field(13);
-                element.stream_identifier = integer_field(14);
-                element.stream_descriptor = contents.field(16).and_then(|description| Some((description.field(0)?.as_integer()?, description.field(1)?.as_integer()?)));
+            Contents::Parameter(parameter) => {
+                parameter.value = value_field(2);
+                parameter.minimum = value_field(3);
+                parameter.maximum = value_field(4);
+                parameter.access = integer_field(5);
+                parameter.format = text_field(6);
+                parameter.enumeration = text_field(7);
+                parameter.factor = integer_field(8);
+                parameter.formula = text_field(10);
+                parameter.default_value = value_field(12);
+                parameter.schema_identifiers = text_field(17);
+                parameter.is_online = contents.field(9).and_then(Tlv::as_boolean);
+                parameter.step = value_field(11);
+                parameter.parameter_type = integer_field(13);
+                parameter.stream_identifier = integer_field(14);
+                parameter.stream_descriptor = contents.field(16).and_then(|description| Some((description.field(0)?.as_integer()?, description.field(1)?.as_integer()?)));
                 if let Some(enumeration_collection) = contents.field(15) {
-                    element.enum_map = enumeration_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|pair| Some((pair.field(0)?.as_text()?, pair.field(1)?.as_integer()?))).collect();
+                    parameter.enum_map = enumeration_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|pair| Some((pair.field(0)?.as_text()?, pair.field(1)?.as_integer()?))).collect();
                 }
             }
-            Kind::Matrix => {
-                element.matrix_type = integer_field(2);
-                element.addressing_mode = integer_field(3);
-                element.target_count = integer_field(4);
-                element.source_count = integer_field(5);
-                element.maximum_total = integer_field(6);
-                element.maximum_per_target = integer_field(7);
-                element.parameters_location = contents.field(8).and_then(|location| location.as_relative_oid().map(ParametersLocation::BasePath).or_else(|| location.as_integer().map(ParametersLocation::Inline)));
-                element.gain_parameter_number = integer_field(9);
-                element.schema_identifiers = text_field(11);
-                element.template_reference = reference_field(12);
+            Contents::Matrix(matrix) => {
+                matrix.matrix_type = integer_field(2);
+                matrix.addressing_mode = integer_field(3);
+                matrix.target_count = integer_field(4);
+                matrix.source_count = integer_field(5);
+                matrix.maximum_total = integer_field(6);
+                matrix.maximum_per_target = integer_field(7);
+                matrix.parameters_location = contents.field(8).and_then(|location| location.as_relative_oid().map(ParametersLocation::BasePath).or_else(|| location.as_integer().map(ParametersLocation::Inline)));
+                matrix.gain_parameter_number = integer_field(9);
+                matrix.schema_identifiers = text_field(11);
                 if let Some(label_collection) = contents.field(10) {
-                    element.labels = label_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|label| Some((label.field(0)?.as_relative_oid()?, label.field(1)?.as_text()?))).collect();
+                    matrix.labels = label_collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|label| Some((label.field(0)?.as_relative_oid()?, label.field(1)?.as_text()?))).collect();
                 }
             }
-            Kind::Function => {
+            Contents::Function(function) => {
                 let tuple = |tuple: &Tlv| tuple.kids().iter().filter_map(|wrapper| wrapper.kids().first()).map(|item| (item.field(0).and_then(Tlv::as_integer).unwrap_or(0), item.field(1).and_then(Tlv::as_text).unwrap_or_default())).collect();
-                element.arguments = contents.field(2).map(tuple);
-                element.result = contents.field(3).map(tuple);
-                element.template_reference = reference_field(4);
+                function.arguments = contents.field(2).map(tuple);
+                function.result = contents.field(3).map(tuple);
             }
-            Kind::Template => {}
+            Contents::Template(_) => {}
         }
     }
-    if kind == Kind::Matrix {
+    if let Contents::Matrix(matrix) = &mut element.contents {
         let numbers = |collection: &Tlv| collection.kids().iter().filter_map(|wrapper| wrapper.kids().first()).filter_map(|item| item.field(0)?.as_integer()).map(|number| number as u32).collect();
-        element.targets = element_tlv.field(3).map(numbers);
-        element.sources = element_tlv.field(4).map(numbers);
+        matrix.targets = element_tlv.field(3).map(numbers);
+        matrix.sources = element_tlv.field(4).map(numbers);
         if let Some(connection_collection) = element_tlv.field(5) {
-            element.connections = connection_collection
+            matrix.connections = connection_collection
                 .kids()
                 .iter()
                 .filter_map(|wrapper| wrapper.kids().first())
@@ -864,28 +1011,31 @@ mod tests {
     #[test]
     fn elements_round_trip_nested_and_qualified() {
         let mut node = Element::new(Kind::Node, vec![1], "WBS Ember tree").described("the Tap");
-        node.is_online = Some(true);
+        node.contents = Contents::Node(NodeContents { is_online: Some(true), ..NodeContents::default() });
         let mut parameter = Element::new(Kind::Parameter, vec![1, 2], "level");
-        parameter.value = Some(Value::Real(-3.5));
-        parameter.minimum = Some(Value::Real(-20.0));
-        parameter.access = Some(ACCESS_READ_WRITE);
-        parameter.parameter_type = Some(TYPE_REAL);
-        parameter.format = Some("%.1f dB".into());
+        parameter.contents = Contents::Parameter(ParameterContents {
+            value: Some(Value::Real(-3.5)),
+            minimum: Some(Value::Real(-20.0)),
+            access: Some(ACCESS_READ_WRITE),
+            parameter_type: Some(TYPE_REAL),
+            format: Some("%.1f dB".into()),
+            ..ParameterContents::default()
+        });
         let mut enumerated = Element::new(Kind::Parameter, vec![1, 3], "mode");
-        enumerated.value = Some(Value::Integer(1));
-        enumerated.parameter_type = Some(TYPE_ENUM);
-        enumerated.enum_map = vec![("A".into(), 0), ("B".into(), 1)];
+        enumerated.contents = Contents::Parameter(ParameterContents { value: Some(Value::Integer(1)), parameter_type: Some(TYPE_ENUM), enum_map: vec![("A".into(), 0), ("B".into(), 1)], ..ParameterContents::default() });
         let mut function = Element::new(Kind::Function, vec![1, 4], "Post");
-        function.arguments = Some(vec![(TYPE_STRING, "body".into())]);
-        function.result = Some(vec![(TYPE_STRING, "answer".into())]);
+        function.contents = Contents::Function(FunctionContents { arguments: Some(vec![(TYPE_STRING, "body".into())]), result: Some(vec![(TYPE_STRING, "answer".into())]) });
         let mut matrix = Element::new(Kind::Matrix, vec![1, 5], "router");
-        matrix.matrix_type = Some(MANY_TO_MANY);
-        matrix.target_count = Some(2);
-        matrix.source_count = Some(3);
-        matrix.targets = Some(vec![1, 2]);
-        matrix.sources = Some(vec![1, 2, 3]);
-        matrix.labels = vec![(vec![1, 6], "Primary".into())];
-        matrix.connections = vec![Connection { target: 1, sources: vec![2, 3], operation: None, disposition: Some(0) }];
+        matrix.contents = Contents::Matrix(MatrixContents {
+            matrix_type: Some(MANY_TO_MANY),
+            target_count: Some(2),
+            source_count: Some(3),
+            targets: Some(vec![1, 2]),
+            sources: Some(vec![1, 2, 3]),
+            labels: vec![(vec![1, 6], "Primary".into())],
+            connections: vec![Connection { target: 1, sources: vec![2, 3], operation: None, disposition: Some(0) }],
+            ..MatrixContents::default()
+        });
         node.children = vec![parameter.clone(), enumerated.clone(), function.clone(), matrix.clone()];
         let bytes = root(vec![node.tlv(false)]);
         let items = decode(&bytes).unwrap().items;
@@ -914,12 +1064,12 @@ mod tests {
         let results = decode(&invocation_result(9, false, &[Value::Text("no".into())])).unwrap().items;
         assert_eq!(results, vec![Item::InvocationResult { id: 9, success: false, result: vec![Value::Text("no".into())] }]);
         let changes = decode(&connect(&[2, 1], 3, &[4], OPERATION_CONNECT)).unwrap().items;
-        assert!(matches!(&changes[0], Item::Element(element) if element.connections[0].sources == vec![4] && element.connections[0].operation == Some(OPERATION_CONNECT)));
+        assert!(matches!(&changes[0], Item::Element(element) if element.matrix().is_some_and(|matrix| matrix.connections[0].sources == vec![4] && matrix.connections[0].operation == Some(OPERATION_CONNECT))));
     }
 
     /// Gives the paths of the elements read. Why: the tests check which elements came out.
     fn paths(decoded: &Decoded) -> Vec<(Kind, Vec<u32>)> {
-        decoded.items.iter().filter_map(|item| if let Item::Element(element) = item { Some((element.kind, element.path.clone())) } else { None }).collect()
+        decoded.items.iter().filter_map(|item| if let Item::Element(element) = item { Some((element.kind(), element.path.clone())) } else { None }).collect()
     }
 
     /// Checks that a template is read, and that an unknown element at the root drops only itself (issue #2).
@@ -928,8 +1078,8 @@ mod tests {
         let mut template = Element::bare(Kind::Template, vec![1, 9]);
         template.description = Some("a strip".into());
         let mut strip = Element::new(Kind::Node, vec![1, 9], "strip");
-        strip.is_online = Some(true);
-        template.template = vec![strip, Element::new(Kind::Parameter, vec![1, 9, 1], "gain")];
+        strip.contents = Contents::Node(NodeContents { is_online: Some(true), ..NodeContents::default() });
+        template.contents = Contents::Template(TemplateContents { elements: vec![strip, Element::new(Kind::Parameter, vec![1, 9, 1], "gain")] });
         let unknown = Tlv::application(99, vec![Tlv::context_field(0, Tlv::integer(1))]);
         let node = Element::new(Kind::Node, vec![1], "node");
         let parameter = Element::new(Kind::Parameter, vec![2], "gain");
@@ -996,26 +1146,30 @@ mod tests {
     #[test]
     fn the_other_fields_round_trip() {
         let mut gain = Element::new(Kind::Parameter, vec![1, 1], "gain");
-        gain.parameter_type = Some(TYPE_INTEGER);
-        gain.value = Some(Value::Integer(-640));
-        gain.factor = Some(32);
-        gain.formula = Some("$/32\n$*32".into());
-        gain.default_value = Some(Value::Integer(-640));
-        gain.schema_identifiers = Some("de.example.gain\nde.example.level".into());
+        gain.contents = Contents::Parameter(ParameterContents {
+            parameter_type: Some(TYPE_INTEGER),
+            value: Some(Value::Integer(-640)),
+            factor: Some(32),
+            formula: Some("$/32\n$*32".into()),
+            default_value: Some(Value::Integer(-640)),
+            schema_identifiers: Some("de.example.gain\nde.example.level".into()),
+            ..ParameterContents::default()
+        });
         gain.template_reference = Some(vec![9, 1]);
         let mut node = Element::new(Kind::Node, vec![1, 2], "strip");
-        node.is_root = Some(true);
-        node.is_online = Some(true);
-        node.schema_identifiers = Some("de.example.strip".into());
+        node.contents = Contents::Node(NodeContents { is_root: Some(true), is_online: Some(true), schema_identifiers: Some("de.example.strip".into()) });
         node.template_reference = Some(vec![9, 2]);
         let mut matrix = Element::new(Kind::Matrix, vec![1, 3], "mixer");
-        matrix.parameters_location = Some(ParametersLocation::BasePath(vec![1, 4]));
-        matrix.gain_parameter_number = Some(1);
-        matrix.schema_identifiers = Some("de.example.matrix".into());
+        matrix.contents = Contents::Matrix(MatrixContents {
+            parameters_location: Some(ParametersLocation::BasePath(vec![1, 4])),
+            gain_parameter_number: Some(1),
+            schema_identifiers: Some("de.example.matrix".into()),
+            ..MatrixContents::default()
+        });
         matrix.template_reference = Some(vec![9, 3]);
         let mut inline = matrix.clone();
         inline.path = vec![1, 5];
-        inline.parameters_location = Some(ParametersLocation::Inline(7));
+        inline.matrix_to_change().unwrap().parameters_location = Some(ParametersLocation::Inline(7));
         let mut function = Element::new(Kind::Function, vec![1, 6], "reset");
         function.template_reference = Some(vec![9, 4]);
         let sent = [gain.clone(), node, matrix, inline, function];
@@ -1023,6 +1177,65 @@ mod tests {
         assert_eq!(decoded.items, sent.into_iter().map(Item::Element).collect::<Vec<_>>());
         let gain_json = gain.json();
         assert_eq!((&gain_json["factor"], &gain_json["default"], &gain_json["formula"]), (&json!(32), &json!(-640), &json!("$/32\n$*32")));
+    }
+
+    /// Checks that a second element of the same kind changes only the fields that it carries, for each kind.
+    #[test]
+    fn a_partial_element_changes_only_what_it_carries() {
+        let connection = |target: u32, source: u32| Connection { target, sources: vec![source], operation: None, disposition: None };
+        let template_of = |identifier: &str| Contents::Template(TemplateContents { elements: vec![Element::new(Kind::Node, vec![9], identifier)] });
+        // (the contents held, the contents received, the contents expected)
+        let cases = [
+            (
+                Contents::Node(NodeContents { is_root: Some(true), is_online: Some(false), ..NodeContents::default() }),
+                Contents::Node(NodeContents { is_online: Some(true), ..NodeContents::default() }),
+                Contents::Node(NodeContents { is_root: Some(true), is_online: Some(true), ..NodeContents::default() }),
+            ),
+            (
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(1)), minimum: Some(Value::Integer(0)), enum_map: vec![("A".into(), 0)], ..ParameterContents::default() }),
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(2)), ..ParameterContents::default() }),
+                Contents::Parameter(ParameterContents { value: Some(Value::Integer(2)), minimum: Some(Value::Integer(0)), enum_map: vec![("A".into(), 0)], ..ParameterContents::default() }),
+            ),
+            (
+                Contents::Matrix(MatrixContents { matrix_type: Some(ONE_TO_ONE), labels: vec![(vec![1], "Primary".into())], connections: vec![connection(1, 1), connection(3, 3)], ..MatrixContents::default() }),
+                Contents::Matrix(MatrixContents { matrix_type: Some(MANY_TO_MANY), target_count: Some(4), connections: vec![connection(3, 4), connection(2, 2)], ..MatrixContents::default() }),
+                Contents::Matrix(MatrixContents { matrix_type: Some(MANY_TO_MANY), target_count: Some(4), labels: vec![(vec![1], "Primary".into())], connections: vec![connection(1, 1), connection(2, 2), connection(3, 4)], ..MatrixContents::default() }),
+            ),
+            (
+                Contents::Function(FunctionContents { arguments: Some(vec![(TYPE_STRING, "body".into())]), result: None }),
+                Contents::Function(FunctionContents { arguments: None, result: Some(vec![(TYPE_STRING, "answer".into())]) }),
+                Contents::Function(FunctionContents { arguments: Some(vec![(TYPE_STRING, "body".into())]), result: Some(vec![(TYPE_STRING, "answer".into())]) }),
+            ),
+            (template_of("strip"), Contents::empty(Kind::Template), template_of("strip")),
+            (template_of("strip"), template_of("bus"), template_of("bus")),
+        ];
+        for (mut held, received, expected) in cases {
+            held.update(&received);
+            assert_eq!(held, expected);
+        }
+        // Contents of another kind replace the old ones whole.
+        let mut held = Contents::Parameter(ParameterContents { value: Some(Value::Integer(1)), ..ParameterContents::default() });
+        held.update(&Contents::empty(Kind::Node));
+        assert_eq!(held, Contents::empty(Kind::Node));
+    }
+
+    /// Checks that the JSON has the fields that more than one kind carries, for each kind that carries them.
+    #[test]
+    fn the_shared_fields_are_in_the_json_of_each_kind() {
+        let schema = || Some("de.example.schema".to_string());
+        for contents in [
+            Contents::Node(NodeContents { schema_identifiers: schema(), ..NodeContents::default() }),
+            Contents::Parameter(ParameterContents { schema_identifiers: schema(), ..ParameterContents::default() }),
+            Contents::Matrix(MatrixContents { schema_identifiers: schema(), ..MatrixContents::default() }),
+        ] {
+            assert_eq!(Element::with_contents(vec![1], "element", contents).json()["schemaIdentifiers"], json!("de.example.schema"));
+        }
+        for contents in [
+            Contents::Node(NodeContents { is_online: Some(false), ..NodeContents::default() }),
+            Contents::Parameter(ParameterContents { is_online: Some(false), ..ParameterContents::default() }),
+        ] {
+            assert_eq!(Element::with_contents(vec![1], "element", contents).json()["isOnline"], json!(false));
+        }
     }
 
     /// Checks that a JSON value of the wrong type gives no value (issue #7).

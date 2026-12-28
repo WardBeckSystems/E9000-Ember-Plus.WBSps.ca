@@ -5,7 +5,7 @@
 //! Why a separate file: the consumer side of the protocol is one job. The viewer (viewer.rs) and the tester
 //! (tester.rs) both use it.
 
-use crate::glow::{self, Element, Item, Kind, Value};
+use crate::glow::{self, Contents, Element, Item, Kind, ParameterContents, Value};
 use crate::s101::{self, Decoder, Message};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -103,21 +103,21 @@ impl ConsumerConnection {
 
     /// Sends GetDirectory on `path` (the root when empty). Why: the walk asks each node for its children.
     pub fn get_directory(&mut self, path: &[u32]) -> Result<(), String> {
-        let kind = self.tree.get(path).map(|element| element.kind).unwrap_or(Kind::Node);
+        let kind = self.tree.get(path).map(Element::kind).unwrap_or(Kind::Node);
         self.asked.insert(path.to_vec(), Instant::now());
         self.send(&glow::command(path, kind, glow::GET_DIRECTORY, None))
     }
 
     /// Sends Subscribe or Unsubscribe on `path`. Why: a consumer can ask for the changes of a parameter.
     pub fn subscribe(&mut self, path: &[u32], on: bool) -> Result<(), String> {
-        let kind = self.tree.get(path).map(|element| element.kind).unwrap_or(Kind::Parameter);
+        let kind = self.tree.get(path).map(Element::kind).unwrap_or(Kind::Parameter);
         self.send(&glow::command(path, kind, if on { glow::SUBSCRIBE } else { glow::UNSUBSCRIBE }, None))
     }
 
     /// Sends a new value for the parameter at `path`. Why: the viewer sets parameters.
     pub fn set(&mut self, path: &[u32], value: Value) -> Result<(), String> {
         let mut element = Element::bare(Kind::Parameter, path.to_vec());
-        element.value = Some(value);
+        element.contents = Contents::Parameter(ParameterContents { value: Some(value), ..ParameterContents::default() });
         self.send(&glow::elements(&[element]))
     }
 
@@ -205,7 +205,7 @@ impl ConsumerConnection {
     ///
     /// Why: a provider can send only the fields that changed.
     fn merge(&mut self, element: Element) {
-        if let Some(identifier) = element.stream_identifier {
+        if let Some(identifier) = element.parameter().and_then(|parameter| parameter.stream_identifier) {
             // A parameter is in one stream only.
             for paths in self.streams.values_mut() {
                 paths.remove(&element.path);
@@ -217,30 +217,15 @@ impl ConsumerConnection {
             return;
         };
         // A node that comes online was not walked: what was asked while it was offline does not count.
-        if old.is_online == Some(false) && element.is_online == Some(true) {
+        if old.is_online() == Some(false) && element.is_online() == Some(true) {
             self.asked.remove(&element.path);
             self.answered.remove(&element.path);
         }
         macro_rules! over {
             ($($field:ident),*) => { $( if element.$field.is_some() { old.$field = element.$field.clone(); } )* };
         }
-        if !element.template.is_empty() {
-            old.template = element.template.clone();
-        }
-        over!(identifier, description, is_online, is_root, schema_identifiers, template_reference, factor, formula, default_value, parameters_location, gain_parameter_number, value, minimum, maximum, access, format, enumeration, step, parameter_type, stream_identifier, stream_descriptor, matrix_type, addressing_mode, target_count, source_count, maximum_total, maximum_per_target, targets, sources, arguments, result);
-        if !element.enum_map.is_empty() {
-            old.enum_map = element.enum_map.clone();
-        }
-        if !element.labels.is_empty() {
-            old.labels = element.labels.clone();
-        }
-        // Connections: each target in the message replaces that target's connection.
-        for connection in &element.connections {
-            old.connections.retain(|kept| kept.target != connection.target);
-            old.connections.push(connection.clone());
-        }
-        old.connections.sort_by_key(|connection| connection.target);
-        old.kind = element.kind;
+        over!(identifier, description, template_reference);
+        old.contents.update(&element.contents);
     }
 
     /// Sets the value of each parameter of a stream from one stream entry.
@@ -253,15 +238,15 @@ impl ConsumerConnection {
             *shortest = (*shortest).min(octets.len());
         }
         for path in self.streams.get(&identifier).into_iter().flatten() {
-            let Some(element) = self.tree.get_mut(path) else { continue };
-            let new_value = match (&value, element.stream_descriptor) {
+            let Some(parameter) = self.tree.get_mut(path).and_then(Element::parameter_to_change) else { continue };
+            let new_value = match (&value, parameter.stream_descriptor) {
                 (Value::Octets(octets), Some((format, offset))) => glow::stream_value(format, offset, octets),
                 // Octets with no descriptor are the value of an octet parameter only.
-                (Value::Octets(_), None) if element.parameter_type != Some(glow::TYPE_OCTETS) => None,
+                (Value::Octets(_), None) if parameter.parameter_type != Some(glow::TYPE_OCTETS) => None,
                 _ => Some(value.clone()),
             };
             if new_value.is_some() {
-                element.value = new_value;
+                parameter.value = new_value;
             }
         }
     }
@@ -269,11 +254,11 @@ impl ConsumerConnection {
     /// Gives the nodes (and matrices) known whose directory was not asked, apart from the offline ones. Why: the tester
     /// walks the whole tree; an offline node need not answer.
     pub fn unwalked(&self) -> Vec<Vec<u32>> {
-        self.tree.values().filter(|element| matches!(element.kind, Kind::Node | Kind::Matrix) && !self.asked.contains_key(&element.path) && !self.offline(&element.path)).map(|element| element.path.clone()).collect()
+        self.tree.values().filter(|element| matches!(element.kind(), Kind::Node | Kind::Matrix) && !self.asked.contains_key(&element.path) && !self.offline(&element.path)).map(|element| element.path.clone()).collect()
     }
 
     /// True when the element at `path`, or a node above it, is offline. Why: all below an offline node is offline.
     pub fn offline(&self, path: &[u32]) -> bool {
-        (1..=path.len()).any(|depth| self.tree.get(&path[..depth]).is_some_and(|element| element.is_online == Some(false)))
+        (1..=path.len()).any(|depth| self.tree.get(&path[..depth]).is_some_and(|element| element.is_online() == Some(false)))
     }
 }
