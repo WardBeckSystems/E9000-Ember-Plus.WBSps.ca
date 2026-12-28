@@ -1,0 +1,297 @@
+{
+ "format": 1,
+ "devices": [
+  {
+   "device": "E9000 Node",
+   "title": "Ember+ Node (provider)",
+   "plugin": "ember",
+   "source": [
+    "rust/src/lib.rs",
+    "rust/src/provider.rs",
+    "rust/src/s101.rs",
+    "rust/src/tree.rs",
+    "rust/src/tap.rs",
+    "rust/src/store.rs",
+    "rust/src/bonjour.rs"
+   ],
+   "blocks": [
+    {
+     "id": "announce",
+     "label": "BONJOUR",
+     "role": "output",
+     "does": "Announces _ember._tcp while ADVERTISE is on and the tree is served on the network"
+    },
+    {
+     "id": "tcp",
+     "label": "TCP 9000",
+     "role": "input",
+     "does": "Port 9000 (WBS_EMBER_PORT), at most 32 consumers, one thread each; a taken port is retried every 30 s"
+    },
+    {
+     "id": "frames",
+     "label": "S101 DECODE",
+     "role": "processor",
+     "does": "First byte must be 0xFE; CRC-16 checked frames, message at most 16 MiB, keep-alives answered"
+    },
+    {
+     "id": "glow",
+     "label": "GLOW DECODE",
+     "role": "processor",
+     "does": "BER Glow 2.50: GetDirectory, Subscribe, Unsubscribe, Invoke, value set, matrix connection"
+    },
+    {
+     "id": "access",
+     "label": "CONTROL SWITCH",
+     "role": "switch",
+     "does": "Writes need CONTROL on (default on) and a peer allowed by WBS_CONTROL_PEERS"
+    },
+    {
+     "id": "holds",
+     "label": "TALK KEY HOLDS",
+     "role": "control",
+     "does": "Momentary keys are released when the holder goes: keep-alive each 1 s, closed after 3 s of silence"
+    },
+    {
+     "id": "tree",
+     "label": "WBS EMBER TREE",
+     "role": "store",
+     "does": "identity, modules as their IS-12 objects, router matrix and names; text cut at 8192 bytes, module list cached 10 s"
+    },
+    {
+     "id": "tap",
+     "label": "TAP ROUTES",
+     "role": "store",
+     "does": "Parameter registry, module GET and POST routes, /api/router and /api/mxl; an API value waits at most 5 ms"
+    },
+    {
+     "id": "watch",
+     "label": "WATCH",
+     "role": "detector",
+     "does": "Each 1 s after 2 s quiet rereads 24 watched directories in turn (at most 512 per consumer); sends changes"
+    },
+    {
+     "id": "send",
+     "label": "GLOW / S101 SEND",
+     "role": "output",
+     "does": "Answers, changes and writes (broadcast to every consumer) in 1024 byte packets"
+    }
+   ],
+   "connections": [
+    [
+     "tcp",
+     "frames"
+    ],
+    [
+     "frames",
+     "glow"
+    ],
+    [
+     "glow",
+     "tree"
+    ],
+    [
+     "announce",
+     "tcp",
+     "control"
+    ],
+    [
+     "glow",
+     "access"
+    ],
+    [
+     "access",
+     "tree"
+    ],
+    [
+     "access",
+     "holds"
+    ],
+    [
+     "holds",
+     "tree",
+     "control"
+    ],
+    [
+     "tree",
+     "tap"
+    ],
+    [
+     "tap",
+     "tree"
+    ],
+    [
+     "glow",
+     "watch",
+     "control"
+    ],
+    [
+     "tree",
+     "watch"
+    ],
+    [
+     "tree",
+     "send"
+    ],
+    [
+     "watch",
+     "send"
+    ]
+   ]
+  },
+  {
+   "device": "E9000 Viewer",
+   "title": "Ember+ Providers and Viewer",
+   "plugin": "ember",
+   "source": [
+    "rust/src/lib.rs",
+    "rust/src/viewer.rs",
+    "rust/src/connection.rs",
+    "rust/src/s101.rs",
+    "rust/src/bonjour.rs",
+    "web/index.ts"
+   ],
+   "blocks": [
+    {
+     "id": "finder",
+     "label": "PROVIDER LIST",
+     "role": "store",
+     "does": "This Tap, providers heard on _ember._tcp and host:port added by hand (saved in ember.json)"
+    },
+    {
+     "id": "api",
+     "label": "API /api/ember",
+     "role": "control",
+     "does": "GET ?open= and expand= pick the provider and nodes; POST set, connect, invoke"
+    },
+    {
+     "id": "check",
+     "label": "VALUE CHECK",
+     "role": "processor",
+     "does": "A value or argument must fit the declared type or enum name, else it is refused and not sent"
+    },
+    {
+     "id": "tcp",
+     "label": "TCP CONNECT",
+     "role": "output",
+     "does": "One provider open at a time, default port 9000, 3 s connect, closed 20 s after the last ask"
+    },
+    {
+     "id": "frames",
+     "label": "S101 / GLOW DECODE",
+     "role": "input",
+     "does": "CRC checked S101 frames and Glow; keep-alive every 5 s, lost after 5 s without an answer"
+    },
+    {
+     "id": "cache",
+     "label": "TREE CACHE",
+     "role": "store",
+     "does": "Elements merged by path, stream values applied; subscribes the streams of open nodes"
+    },
+    {
+     "id": "view",
+     "label": "VIEW REPLY",
+     "role": "output",
+     "does": "Opened nodes only, at most 3000 elements, the last 20 write results and the counts"
+    }
+   ],
+   "connections": [
+    [
+     "finder",
+     "api",
+     "control"
+    ],
+    [
+     "api",
+     "tcp",
+     "control"
+    ],
+    [
+     "api",
+     "check"
+    ],
+    [
+     "check",
+     "tcp"
+    ],
+    [
+     "tcp",
+     "frames"
+    ],
+    [
+     "frames",
+     "cache"
+    ],
+    [
+     "cache",
+     "view"
+    ],
+    [
+     "cache",
+     "check",
+     "control"
+    ]
+   ]
+  },
+  {
+   "device": "E9000 Test",
+   "title": "Ember+ Test",
+   "plugin": "ember",
+   "source": [
+    "rust/src/lib.rs",
+    "rust/src/tester.rs",
+    "rust/src/connection.rs"
+   ],
+   "blocks": [
+    {
+     "id": "api",
+     "label": "TEST REQUEST",
+     "role": "control",
+     "does": "POST /api/ember {test: host:port}"
+    },
+    {
+     "id": "tcp",
+     "label": "OWN CONNECTION",
+     "role": "output",
+     "does": "A TCP connection of its own, 3 s connect; keep-alive answer expected in 2 s; writes no values"
+    },
+    {
+     "id": "walk",
+     "label": "TREE WALK",
+     "role": "processor",
+     "does": "GetDirectory on every online node: at most 50 000 elements and 90 s, 5 s per answer; streams read 1 s"
+    },
+    {
+     "id": "checks",
+     "label": "CHECKS",
+     "role": "detector",
+     "does": "connect, keep-alive, root, framing, decode, walk, numbers, parameters, matrices, functions, streams"
+    },
+    {
+     "id": "result",
+     "label": "PASS / WARN / FAIL",
+     "role": "output",
+     "does": "Each check's grade and detail in GET /api/ember"
+    }
+   ],
+   "connections": [
+    [
+     "api",
+     "tcp",
+     "control"
+    ],
+    [
+     "tcp",
+     "walk"
+    ],
+    [
+     "walk",
+     "checks"
+    ],
+    [
+     "checks",
+     "result"
+    ]
+   ]
+  }
+ ]
+}

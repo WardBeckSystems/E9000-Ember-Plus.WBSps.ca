@@ -33,9 +33,276 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
-      "parameters": []
+      "parameters": [],
+      "blocks": [
+        {
+          "name": "E9000 Node/announce",
+          "label": "BONJOUR",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/tcp",
+          "label": "TCP 9000",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/frames",
+          "label": "S101 DECODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/glow",
+          "label": "GLOW DECODE",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/access",
+          "label": "CONTROL SWITCH",
+          "role": "switch",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/holds",
+          "label": "TALK KEY HOLDS",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/tree",
+          "label": "WBS EMBER TREE",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/tap",
+          "label": "TAP ROUTES",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/watch",
+          "label": "WATCH",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Node/send",
+          "label": "GLOW / S101 SEND",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/finder",
+          "label": "PROVIDER LIST",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/api",
+          "label": "API /api/ember",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/check",
+          "label": "VALUE CHECK",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/tcp",
+          "label": "TCP CONNECT",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/frames",
+          "label": "S101 / GLOW DECODE",
+          "role": "input",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/cache",
+          "label": "TREE CACHE",
+          "role": "store",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Viewer/view",
+          "label": "VIEW REPLY",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Test/api",
+          "label": "TEST REQUEST",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Test/tcp",
+          "label": "OWN CONNECTION",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Test/walk",
+          "label": "TREE WALK",
+          "role": "processor",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Test/checks",
+          "label": "CHECKS",
+          "role": "detector",
+          "parameters": []
+        },
+        {
+          "name": "E9000 Test/result",
+          "label": "PASS / WARN / FAIL",
+          "role": "output",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "E9000 Node/tcp",
+          "destination": "E9000 Node/frames",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/frames",
+          "destination": "E9000 Node/glow",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/glow",
+          "destination": "E9000 Node/tree",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/announce",
+          "destination": "E9000 Node/tcp",
+          "control": true
+        },
+        {
+          "source": "E9000 Node/glow",
+          "destination": "E9000 Node/access",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/access",
+          "destination": "E9000 Node/tree",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/access",
+          "destination": "E9000 Node/holds",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/holds",
+          "destination": "E9000 Node/tree",
+          "control": true
+        },
+        {
+          "source": "E9000 Node/tree",
+          "destination": "E9000 Node/tap",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/tap",
+          "destination": "E9000 Node/tree",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/glow",
+          "destination": "E9000 Node/watch",
+          "control": true
+        },
+        {
+          "source": "E9000 Node/tree",
+          "destination": "E9000 Node/watch",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/tree",
+          "destination": "E9000 Node/send",
+          "control": false
+        },
+        {
+          "source": "E9000 Node/watch",
+          "destination": "E9000 Node/send",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/finder",
+          "destination": "E9000 Viewer/api",
+          "control": true
+        },
+        {
+          "source": "E9000 Viewer/api",
+          "destination": "E9000 Viewer/tcp",
+          "control": true
+        },
+        {
+          "source": "E9000 Viewer/api",
+          "destination": "E9000 Viewer/check",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/check",
+          "destination": "E9000 Viewer/tcp",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/tcp",
+          "destination": "E9000 Viewer/frames",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/frames",
+          "destination": "E9000 Viewer/cache",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/cache",
+          "destination": "E9000 Viewer/view",
+          "control": false
+        },
+        {
+          "source": "E9000 Viewer/cache",
+          "destination": "E9000 Viewer/check",
+          "control": true
+        },
+        {
+          "source": "E9000 Test/api",
+          "destination": "E9000 Test/tcp",
+          "control": true
+        },
+        {
+          "source": "E9000 Test/tcp",
+          "destination": "E9000 Test/walk",
+          "control": false
+        },
+        {
+          "source": "E9000 Test/walk",
+          "destination": "E9000 Test/checks",
+          "control": false
+        },
+        {
+          "source": "E9000 Test/checks",
+          "destination": "E9000 Test/result",
+          "control": false
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,78 @@
 # E9000 Ember+: the WBS Ember tree, an Ember+ viewer and a tester
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### E9000 Node Ember+ Node (provider)
+
+```mermaid
+flowchart LR
+    E9000_Node__announce(["BONJOUR"])
+    E9000_Node__tcp(["TCP 9000"])
+    E9000_Node__frames["S101 DECODE"]
+    E9000_Node__glow["GLOW DECODE"]
+    E9000_Node__access{{"CONTROL SWITCH"}}
+    E9000_Node__holds[["TALK KEY HOLDS"]]
+    E9000_Node__tree[("WBS EMBER TREE")]
+    E9000_Node__tap[("TAP ROUTES")]
+    E9000_Node__watch>"WATCH"]
+    E9000_Node__send(["GLOW / S101 SEND"])
+    E9000_Node__tcp --> E9000_Node__frames
+    E9000_Node__frames --> E9000_Node__glow
+    E9000_Node__glow --> E9000_Node__tree
+    E9000_Node__announce -.-> E9000_Node__tcp
+    E9000_Node__glow --> E9000_Node__access
+    E9000_Node__access --> E9000_Node__tree
+    E9000_Node__access --> E9000_Node__holds
+    E9000_Node__holds -.-> E9000_Node__tree
+    E9000_Node__tree --> E9000_Node__tap
+    E9000_Node__tap --> E9000_Node__tree
+    E9000_Node__glow -.-> E9000_Node__watch
+    E9000_Node__tree --> E9000_Node__watch
+    E9000_Node__tree --> E9000_Node__send
+    E9000_Node__watch --> E9000_Node__send
+```
+
+### E9000 Viewer Ember+ Providers and Viewer
+
+```mermaid
+flowchart LR
+    E9000_Viewer__finder[("PROVIDER LIST")]
+    E9000_Viewer__api[["API /api/ember"]]
+    E9000_Viewer__check["VALUE CHECK"]
+    E9000_Viewer__tcp(["TCP CONNECT"])
+    E9000_Viewer__frames(["S101 / GLOW DECODE"])
+    E9000_Viewer__cache[("TREE CACHE")]
+    E9000_Viewer__view(["VIEW REPLY"])
+    E9000_Viewer__finder -.-> E9000_Viewer__api
+    E9000_Viewer__api -.-> E9000_Viewer__tcp
+    E9000_Viewer__api --> E9000_Viewer__check
+    E9000_Viewer__check --> E9000_Viewer__tcp
+    E9000_Viewer__tcp --> E9000_Viewer__frames
+    E9000_Viewer__frames --> E9000_Viewer__cache
+    E9000_Viewer__cache --> E9000_Viewer__view
+    E9000_Viewer__cache -.-> E9000_Viewer__check
+```
+
+### E9000 Test Ember+ Test
+
+```mermaid
+flowchart LR
+    E9000_Test__api[["TEST REQUEST"]]
+    E9000_Test__tcp(["OWN CONNECTION"])
+    E9000_Test__walk["TREE WALK"]
+    E9000_Test__checks>"CHECKS"]
+    E9000_Test__result(["PASS / WARN / FAIL"])
+    E9000_Test__api -.-> E9000_Test__tcp
+    E9000_Test__tcp --> E9000_Test__walk
+    E9000_Test__walk --> E9000_Test__checks
+    E9000_Test__checks --> E9000_Test__result
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|
