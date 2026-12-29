@@ -1,0 +1,11 @@
+{
+ "clippy::cognitive_complexity | rust/src/glow.rs | update": [
+  37
+ ],
+ "clippy::cognitive_complexity | rust/src/tester.rs | check_tree": [
+  34
+ ],
+ "clippy::cognitive_complexity | rust/src/tester.rs | run": [
+  29
+ ]
+}
