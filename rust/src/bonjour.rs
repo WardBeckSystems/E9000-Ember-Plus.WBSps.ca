@@ -12,7 +12,7 @@ use std::time::Duration;
 /// Gives the one Bonjour daemon (None when it does not start). Why: the announcement and the finder share it.
 fn mdns() -> Option<&'static mdns_sd::ServiceDaemon> {
     static DAEMON: OnceLock<Option<mdns_sd::ServiceDaemon>> = OnceLock::new();
-    DAEMON.get_or_init(|| match mdns_sd::ServiceDaemon::new() {
+    DAEMON.get_or_init(|| match wbs_net::service_daemon() {
         Ok(daemon) => Some(daemon),
         Err(error) => {
             wbs_log::warn("EMBER", &format!("Bonjour off: {error}"));
