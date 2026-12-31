@@ -181,6 +181,8 @@ fn run(address: String, receiver: Receiver<Ask>) {
     let mut last_keepalive = Instant::now();
     let mut pending: BTreeMap<i32, Vec<u32>> = BTreeMap::new();
     let mut subscribed: BTreeSet<Vec<u32>> = BTreeSet::new();
+    // the number of messages at the last copy of the tree
+    let mut copied = u64::MAX;
     let outcome: Result<(), String> = (|| {
         consumer.get_directory(&[])?;
         asked.insert(Vec::new());
@@ -244,7 +246,11 @@ fn run(address: String, receiver: Receiver<Ask>) {
                 break;
             }
             opened.state = "live".into();
-            opened.tree = consumer.tree.clone();
+            // Why only then: a copy of a large tree ten times each second is much work for nothing.
+            if consumer.messages != copied {
+                opened.tree = consumer.tree.clone();
+                copied = consumer.messages;
+            }
             for (id, (ok, result_values)) in std::mem::take(&mut consumer.results) {
                 let path = pending.remove(&id).unwrap_or_default();
                 push_result(&mut opened.results, json!({"id": id, "path": dotted(&path), "success": ok, "result": result_values.iter().map(Value::json).collect::<Vec<_>>(), "t": wbs_common::now_seconds()}));

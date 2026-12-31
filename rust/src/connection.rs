@@ -15,6 +15,12 @@ use std::time::{Duration, Instant};
 /// The longest time that one write can make no progress. Why: a provider that stops reading must give an error, not a blocked thread.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The most elements of one provider that are kept, and the most bytes of the messages that brought them.
+///
+/// Why: they come from the provider and stay while the viewer is open. A large mixing console has some ten thousand.
+pub const MOST_ELEMENTS: usize = 200_000;
+const MOST_BYTES: usize = 256 * 1024 * 1024;
+
 /// A consumer connection and what it learned. Why: the viewer and the tester need the tree and the counts.
 pub struct ConsumerConnection {
     stream: TcpStream,
@@ -39,6 +45,8 @@ pub struct ConsumerConnection {
     /// The parts of messages that were skipped (the rest of each message was read).
     pub decode_warnings: Vec<String>,
     pub bytes_in: u64,
+    /// The bytes of the messages that brought new elements.
+    kept_bytes: usize,
     next_invocation: i32,
 }
 
@@ -62,7 +70,7 @@ impl ConsumerConnection {
         stream.set_write_timeout(Some(WRITE_TIMEOUT)).map_err(|error| format!("{address}: {error}"))?;
         Ok(ConsumerConnection {
             stream, decoder: Decoder::default(), tree: BTreeMap::new(), asked: BTreeMap::new(), answered: BTreeMap::new(), results: BTreeMap::new(),
-            streams: BTreeMap::new(), stream_lengths: BTreeMap::new(), keepalive_sent: None, unanswered_since: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, next_invocation: 1,
+            streams: BTreeMap::new(), stream_lengths: BTreeMap::new(), keepalive_sent: None, unanswered_since: None, keepalive_round_trip: None, messages: 0, decode_errors: Vec::new(), decode_warnings: Vec::new(), bytes_in: 0, kept_bytes: 0, next_invocation: 1,
         })
     }
 
@@ -166,18 +174,25 @@ impl ConsumerConnection {
                         Ok(decoded) => {
                             let room = 20usize.saturating_sub(self.decode_warnings.len());
                             self.decode_warnings.extend(decoded.warnings.into_iter().take(room));
+                            let known = self.tree.len();
                             for item in decoded.items {
                                 match item {
                                     Item::Element(element) => {
                                         got.push(element.clone());
                                         self.merge(element);
                                     }
+                                    // Only what was invoked: a provider could give any number of others.
                                     Item::InvocationResult { id, success, result } => {
-                                        self.results.insert(id, (success, result));
+                                        if (1..self.next_invocation).contains(&id) {
+                                            self.results.insert(id, (success, result));
+                                        }
                                     }
                                     Item::Stream { identifier, value } => self.stream(identifier, value),
                                     Item::Command { .. } => {}
                                 }
+                            }
+                            if self.tree.len() > known {
+                                self.kept_bytes += payload.len();
                             }
                         }
                         Err(error) => {
@@ -201,14 +216,32 @@ impl ConsumerConnection {
         Ok(got)
     }
 
+    /// True when no more elements are kept. The first time, it adds the warning that the face and the tester show.
+    fn is_full(&mut self) -> bool {
+        const WARNING: &str = "the provider has too many elements: the others are not kept";
+        let full = self.tree.len() >= MOST_ELEMENTS || self.kept_bytes >= MOST_BYTES;
+        if full && !self.decode_warnings.iter().any(|warning| warning == WARNING) {
+            self.decode_warnings.push(WARNING.into());
+        }
+        full
+    }
+
     /// Adds an element to the tree. The new fields replace the old fields.
     ///
     /// Why: a provider can send only the fields that changed.
     fn merge(&mut self, element: Element) {
+        if !self.tree.contains_key(&element.path) && self.is_full() {
+            return;
+        }
         if let Some(identifier) = element.parameter().and_then(|parameter| parameter.stream_identifier) {
-            // A parameter is in one stream only.
-            for paths in self.streams.values_mut() {
+            // A parameter is in one stream only: it leaves the one it was in.
+            let before = self.tree.get(&element.path).and_then(Element::parameter).and_then(|parameter| parameter.stream_identifier);
+            if let Some(before) = before {
+                let paths = self.streams.entry(before).or_default();
                 paths.remove(&element.path);
+                if paths.is_empty() {
+                    self.streams.remove(&before);
+                }
             }
             self.streams.entry(identifier).or_default().insert(element.path.clone());
         }
@@ -233,7 +266,8 @@ impl ConsumerConnection {
     /// Why: fast values (meters) come so. An integer, real or boolean entry is the value itself. An octet entry holds the
     /// values of several parameters, each in the format and at the offset of its stream descriptor.
     fn stream(&mut self, identifier: i64, value: Value) {
-        if let Value::Octets(octets) = &value {
+        let has_room = self.stream_lengths.len() < MOST_ELEMENTS || self.stream_lengths.contains_key(&identifier);
+        if let (Value::Octets(octets), true) = (&value, has_room) {
             let shortest = self.stream_lengths.entry(identifier).or_insert(octets.len());
             *shortest = (*shortest).min(octets.len());
         }
@@ -260,5 +294,38 @@ impl ConsumerConnection {
     /// True when the element at `path`, or a node above it, is offline. Why: all below an offline node is offline.
     pub fn offline(&self, path: &[u32]) -> bool {
         (1..=path.len()).any(|depth| self.tree.get(&path[..depth]).is_some_and(|element| element.is_online() == Some(false)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connection to a provider on a free port of this computer that says nothing.
+    fn connection() -> (ConsumerConnection, std::net::TcpListener) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        (ConsumerConnection::open(&listener.local_addr().unwrap().to_string(), Duration::from_secs(2)).unwrap(), listener)
+    }
+
+    fn parameter(number: u32, stream: i64) -> Element {
+        let mut element = Element::bare(Kind::Parameter, vec![1, number]);
+        element.contents = Contents::Parameter(ParameterContents { stream_identifier: Some(stream), ..ParameterContents::default() });
+        element
+    }
+
+    #[test]
+    fn the_elements_of_a_provider_have_a_maximum() {
+        let (mut connection, _provider) = connection();
+        let started = Instant::now();
+        for number in 0..MOST_ELEMENTS as u32 + 500 {
+            connection.merge(parameter(number, i64::from(number)));
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "the time of each one does not grow with their number");
+        assert_eq!((connection.tree.len(), connection.streams.len()), (MOST_ELEMENTS, MOST_ELEMENTS));
+        assert_eq!(connection.decode_warnings.len(), 1);
+        // one that is known still changes, and leaves the stream it was in
+        connection.merge(parameter(7, -5));
+        assert!(!connection.streams.contains_key(&7) && connection.streams[&-5].contains(&vec![1, 7]));
+        assert_eq!(connection.streams.len(), MOST_ELEMENTS);
     }
 }
