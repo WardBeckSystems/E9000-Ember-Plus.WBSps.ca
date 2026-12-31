@@ -33,7 +33,7 @@ use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use wbs_nmos_model::model::{self as is12, Device as Is12Device, Kind as ObjectKind};
-use wbs_plugin::params::{Kind as ParameterKind, Param};
+use wbs_plugin::params::{Kind as ParameterKind, Parameter};
 
 /// The name of the tree. Why: the user asked for it (user, 2026-12-12: "just call it WBS Ember tree").
 pub const TREE: &str = "WBS Ember tree";
@@ -88,7 +88,7 @@ pub struct Module {
     pub version: String,
     pub href: String,
     pub endpoints: Vec<(String, bool, bool)>,
-    pub parameters: Vec<Param>,
+    pub parameters: Vec<Parameter>,
 }
 
 /// What the tree asks of the Tap. Why: the live Tap (tap.rs) and the test fake both give it.
@@ -192,14 +192,14 @@ impl<'a> Tree<'a> {
         }
         let paths: Vec<(&str, bool, bool)> = module.endpoints.iter().map(|(path, get, post)| (path.as_str(), *get, *post)).collect();
         let mut device = Is12Device::new(&module.name, &module.uuid, &module.serial, &module.version, &paths);
-        device.add_params(&module.parameters);
+        device.add_parameters(&module.parameters);
         let shared_device = Arc::new(device);
         self.devices.borrow_mut().insert(module.name.clone(), shared_device.clone());
         shared_device
     }
 
     /// True when an IS-12 object has no unsaid word in its role, description, path or label. Why: such objects are left out.
-    fn object_clean(object: &is12::Obj) -> bool {
+    fn object_clean(object: &is12::ModelObject) -> bool {
         clean(&object.role)
             && clean(&object.description)
             && match &object.kind {
@@ -218,7 +218,7 @@ impl<'a> Tree<'a> {
         if let [1, 2, module_number, oid] = path {
             let module = self.module(*module_number)?;
             let device = self.device(&module);
-            let object = device.objs.get(oid).filter(|candidate| candidate.oid != 1 && Self::object_clean(candidate))?;
+            let object = device.objects.get(oid).filter(|candidate| candidate.oid != 1 && Self::object_clean(candidate))?;
             return Some(self.object(&path[..3], &module, object));
         }
         let parent = &path[..path.len() - 1];
@@ -257,12 +257,12 @@ impl<'a> Tree<'a> {
             [1, 2, module_number] => {
                 let module = self.module(*module_number)?;
                 let device = self.device(&module);
-                device.objs.values().filter(|object| object.oid != 1 && Self::object_clean(object)).map(|object| self.object(path, &module, object)).collect()
+                device.objects.values().filter(|object| object.oid != 1 && Self::object_clean(object)).map(|object| self.object(path, &module, object)).collect()
             }
             [1, 2, module_number, oid] => {
                 let module = self.module(*module_number)?;
                 let device = self.device(&module);
-                let object = device.objs.get(oid).filter(|candidate| Self::object_clean(candidate))?;
+                let object = device.objects.get(oid).filter(|candidate| Self::object_clean(candidate))?;
                 self.object_children(path, &module, &device, object)
             }
             [1, 3] => vec![self.router(), node(child_path(&[2]), "names", "The router's target and source names (its labels)")],
@@ -278,7 +278,7 @@ impl<'a> Tree<'a> {
     }
 
     /// Gives an IS-12 object as an element under the module's node. Why: branch 1.2.m.
-    fn object(&self, module_path: &[u32], module: &Module, object: &is12::Obj) -> Element {
+    fn object(&self, module_path: &[u32], module: &Module, object: &is12::ModelObject) -> Element {
         let path = [module_path, &[object.oid]].concat();
         let description = format!("{} · oid {} · {}", is12::class_name(&object.class_id), object.oid, object.user_label.clone().unwrap_or_else(|| object.description.clone()));
         match &object.kind {
@@ -293,7 +293,7 @@ impl<'a> Tree<'a> {
     /// Gives an IS-12 parameter as a Glow parameter (or a function for an action), with its range, step and unit.
     ///
     /// Why: a consumer shows and sets each parameter in its type.
-    fn parameter_element(&self, path: Vec<u32>, role: &str, parameter: &Param) -> Element {
+    fn parameter_element(&self, path: Vec<u32>, role: &str, parameter: &Parameter) -> Element {
         let raw = self.source.parameter_value(&parameter.path);
         let access = Some(if parameter.set.is_some() { glow::ACCESS_READ_WRITE } else { glow::ACCESS_READ });
         let mut contents = ParameterContents { access, ..ParameterContents::default() };
@@ -337,7 +337,7 @@ impl<'a> Tree<'a> {
     /// Gives the children of an IS-12 object: the DeviceManager fields, the classes, or an API block's fields.
     ///
     /// Why: branch 1.2.m.o.
-    fn object_children(&self, path: &[u32], module: &Module, device: &Is12Device, object: &is12::Obj) -> Vec<Element> {
+    fn object_children(&self, path: &[u32], module: &Module, device: &Is12Device, object: &is12::ModelObject) -> Vec<Element> {
         let child_path = |number: u32| [path, &[number]].concat();
         match &object.kind {
             ObjectKind::DeviceManager => vec![
@@ -349,7 +349,7 @@ impl<'a> Tree<'a> {
                 string_parameter(child_path(6), "ncVersion", is12::NC_VERSION),
             ],
             ObjectKind::ClassManager => {
-                let mut classes: Vec<Vec<i64>> = device.objs.values().filter(|object| Self::object_clean(object)).map(|object| object.class_id.clone()).collect();
+                let mut classes: Vec<Vec<i64>> = device.objects.values().filter(|object| Self::object_clean(object)).map(|object| object.class_id.clone()).collect();
                 classes.sort();
                 classes.dedup();
                 classes
@@ -462,7 +462,7 @@ impl<'a> Tree<'a> {
         let [1, 2, module_number, oid] = path else { return Err("read only".into()) };
         let module = self.module(*module_number).ok_or("no such module")?;
         let device = self.device(&module);
-        let object = device.objs.get(oid).filter(|candidate| Self::object_clean(candidate)).ok_or("no such object")?;
+        let object = device.objects.get(oid).filter(|candidate| Self::object_clean(candidate)).ok_or("no such object")?;
         let ObjectKind::Param(parameter) = &object.kind else { return Err("not a parameter".into()) };
         let json_value = match (&parameter.kind, value) {
             (ParameterKind::Enum(all_options), Value::Integer(index)) => {
@@ -483,7 +483,7 @@ impl<'a> Tree<'a> {
         let [1, 2, module_number, oid] = path else { return None };
         let module = self.module(*module_number)?;
         let device = self.device(&module);
-        let object = device.objs.get(oid).filter(|candidate| Self::object_clean(candidate))?;
+        let object = device.objects.get(oid).filter(|candidate| Self::object_clean(candidate))?;
         let ObjectKind::Param(parameter) = &object.kind else { return None };
         parameter.momentary.then(|| parameter.path.clone())
     }
@@ -542,7 +542,7 @@ impl<'a> Tree<'a> {
             _ => return Err("no such function".into()),
         };
         let device = self.device(&module);
-        let object = device.objs.get(&path[3]).filter(|candidate| Self::object_clean(candidate)).ok_or("no such object")?;
+        let object = device.objects.get(&path[3]).filter(|candidate| Self::object_clean(candidate)).ok_or("no such object")?;
         let answer = match (&object.kind, path.len()) {
             (ObjectKind::Param(parameter), 4) if parameter.kind == ParameterKind::Action => self.source.parameter_set(&parameter.path, &JsonValue::Null)?,
             (ObjectKind::Endpoint { path: endpoint_path, post: true, .. }, 5) => {
@@ -603,23 +603,23 @@ pub mod tests {
     /// A fixed source. Why: the tests know each value.
     impl Source for Fake {
         fn modules(&self) -> Arc<Vec<Module>> {
-            let module_of = |name: &str, endpoints: Vec<(String, bool, bool)>, parameters: Vec<Param>| Module {
+            let module_of = |name: &str, endpoints: Vec<(String, bool, bool)>, parameters: Vec<Parameter>| Module {
                 name: name.into(), uuid: format!("uuid-{name}"), serial: "s".into(), version: "1".into(), href: format!("ws://h:9014/x-nmos/ncp/v1.0/{name}"), endpoints, parameters,
             };
             let mut all = vec![
                 module_of("timer", vec![("/api/timer".into(), true, true)], vec![
-                    Param::number("timer", "timer/a/level", "UDT-A · LEVEL", -20.0, 10.0, "dB", 0.5).read("/api/timer", "/level").write("/api/timer", r#"{"level": $v}"#),
-                    Param::options("timer", "timer/a/mode", "UDT-A · MODE", &["UP", "DOWN", "CBC-MODE"]).read("/api/timer", "/mode").write("/api/timer", r#"{"mode": $v}"#),
-                    Param::action("timer", "timer/a/start", "UDT-A · START").write("/api/timer", r#"{"start": true}"#),
-                    Param::boolean("timer", "timer/cbc/thing", "CBC THING"),
+                    Parameter::number("timer", "timer/a/level", "UDT-A · LEVEL", -20.0, 10.0, "dB", 0.5).read("/api/timer", "/level").write("/api/timer", r#"{"level": $v}"#),
+                    Parameter::options("timer", "timer/a/mode", "UDT-A · MODE", &["UP", "DOWN", "CBC-MODE"]).read("/api/timer", "/mode").write("/api/timer", r#"{"mode": $v}"#),
+                    Parameter::action("timer", "timer/a/start", "UDT-A · START").write("/api/timer", r#"{"start": true}"#),
+                    Parameter::boolean("timer", "timer/cbc/thing", "CBC THING"),
                 ]),
                 module_of("cbc", vec![("/api/cbc".into(), true, false)], vec![]),
                 module_of("anc", vec![("/api/anc".into(), true, false), ("/api/anc/cbc".into(), true, false)], vec![]),
             ];
             if self.talk {
                 all.push(module_of("zcoms", vec![], vec![
-                    Param::boolean("zcoms", "zcoms/talkback", "TALKBACK").write("/api/zcoms", r#"{"talkback": $v}"#).momentary(),
-                    Param::boolean("zcoms", "zcoms/mic", "MIC ON").write("/api/zcoms", r#"{"mic": $v}"#),
+                    Parameter::boolean("zcoms", "zcoms/talkback", "TALKBACK").write("/api/zcoms", r#"{"talkback": $v}"#).momentary(),
+                    Parameter::boolean("zcoms", "zcoms/mic", "MIC ON").write("/api/zcoms", r#"{"mic": $v}"#),
                 ]));
             }
             Arc::new(sorted_clean(all))

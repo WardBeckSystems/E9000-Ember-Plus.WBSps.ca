@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use wbs_common::now_f64;
+use wbs_common::now_seconds;
 
 /// The largest number of events that the state keeps. Why: GET /api/ember sends the list; it must not grow without end.
 const EVENTS: usize = 100;
@@ -63,9 +63,9 @@ pub(crate) fn save(module_state: &State) {
 ///
 /// Why: the face shows the last events (consumers, writes, tests). Do not call it while the state is locked.
 pub(crate) fn event(message: String) {
-    wbs_log::info("EMBER", &message);
+    wbs_log::information("EMBER", &message);
     let mut module_state = state();
-    module_state.events.push_back((now_f64(), message));
+    module_state.events.push_back((now_seconds(), message));
     while module_state.events.len() > EVENTS {
         module_state.events.pop_front();
     }

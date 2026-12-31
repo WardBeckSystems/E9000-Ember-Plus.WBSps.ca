@@ -128,7 +128,7 @@ pub fn start() {
 pub(crate) fn listen(port: u16, local: bool, every: std::time::Duration, source: &'static dyn tree::Source) -> Arc<Binding> {
     wbs_common::bind::keep_bound_every(every, "EMBER", "WBS Ember tree", port, local, move || provider::bind(port, local), move |listener| {
         std::thread::Builder::new().name("ember-provider".into()).spawn(move || provider::serve(listener, source)).ok();
-        wbs_log::info("EMBER", &format!("WBS Ember tree on {}:{port}", if local { "127.0.0.1" } else { "every interface" }));
+        wbs_log::information("EMBER", &format!("WBS Ember tree on {}:{port}", if local { "127.0.0.1" } else { "every interface" }));
         // a late bind: announce now (at the start, SERVING is not set yet, and start() announces)
         announce();
     })
@@ -175,7 +175,7 @@ fn providers() -> Vec<Value> {
     if let Some((port, _)) = serving() {
         providers_list.push(json!({"addr": format!("127.0.0.1:{port}"), "name": "WBS Ember tree · THIS TAP", "mine": true}));
     }
-    let own_address = wbs_net::host_v4().to_string();
+    let own_address = wbs_net::host_ip_version_4().to_string();
     for (address, name) in heard().values() {
         if !(address.starts_with(&format!("{own_address}:")) && serving().is_some_and(|(port, _)| address.ends_with(&format!(":{port}")))) {
             providers_list.push(json!({"addr": address, "name": name, "heard": true}));
@@ -191,8 +191,8 @@ fn providers() -> Vec<Value> {
 ///
 /// Why: the face polls it while it shows. The poll keeps the viewer's connection open.
 pub fn status(query: &str) -> Value {
-    let open = wbs_plugin::reply::qs_first(query, "open").filter(|address| !address.trim().is_empty());
-    let expand: Vec<Vec<u32>> = wbs_plugin::reply::qs_first(query, "expand")
+    let open = wbs_plugin::reply::query_value(query, "open").filter(|address| !address.trim().is_empty());
+    let expand: Vec<Vec<u32>> = wbs_plugin::reply::query_value(query, "expand")
         .map(|expand_text| expand_text.split(',').filter_map(viewer::parse_path).filter(|path| !path.is_empty()).collect())
         .unwrap_or_default();
     if let Some(address) = &open {

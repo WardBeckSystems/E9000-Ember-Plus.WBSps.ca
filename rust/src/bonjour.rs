@@ -48,7 +48,7 @@ pub(crate) fn announce() {
     if want && announced.is_none() {
         let name = format!("WBS Ember tree {}", wbs_sdp::host_name());
         let properties = [("dtd", "glow"), ("tree", "WBS Ember tree")];
-        if let Ok(service_information) = mdns_sd::ServiceInfo::new(SERVICE, &name, &wbs_sdp::mdns_host(), wbs_net::host_v4().to_string(), port(), &properties[..]) {
+        if let Ok(service_information) = mdns_sd::ServiceInfo::new(SERVICE, &name, &wbs_sdp::mdns_host(), wbs_net::host_ip_version_4().to_string(), port(), &properties[..]) {
             let full = service_information.get_fullname().to_string();
             if daemon.register(service_information).is_ok() {
                 *announced = Some(full);

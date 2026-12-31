@@ -79,7 +79,7 @@ pub(crate) fn serve_callers(listener: TcpListener, source: &'static dyn Source, 
         let (sender, receiver) = channel();
         let watched = Arc::new(Mutex::new(0));
         let requests = Arc::new(Mutex::new(0));
-        clients().push(Client { peer: peer.clone(), since: wbs_common::now_f64(), sender, watched: watched.clone(), requests: requests.clone() });
+        clients().push(Client { peer: peer.clone(), since: wbs_common::now_seconds(), sender, watched: watched.clone(), requests: requests.clone() });
         crate::event(format!("consumer {peer} connected"));
         std::thread::Builder::new()
             .name("ember-consumer".into())

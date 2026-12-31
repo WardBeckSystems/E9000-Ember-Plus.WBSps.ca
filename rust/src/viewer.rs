@@ -69,7 +69,7 @@ fn refuse(address: &str, path: &[u32], reason: String) {
     crate::event(format!("viewer {address}: {} not sent: {reason}", dotted(path)));
     let mut opened = open();
     if opened.address == address {
-        push_result(&mut opened.results, json!({"id": null, "path": dotted(path), "success": false, "result": [reason], "t": wbs_common::now_f64()}));
+        push_result(&mut opened.results, json!({"id": null, "path": dotted(path), "success": false, "result": [reason], "t": wbs_common::now_seconds()}));
     }
 }
 
@@ -247,7 +247,7 @@ fn run(address: String, receiver: Receiver<Ask>) {
             opened.tree = consumer.tree.clone();
             for (id, (ok, result_values)) in std::mem::take(&mut consumer.results) {
                 let path = pending.remove(&id).unwrap_or_default();
-                push_result(&mut opened.results, json!({"id": id, "path": dotted(&path), "success": ok, "result": result_values.iter().map(Value::json).collect::<Vec<_>>(), "t": wbs_common::now_f64()}));
+                push_result(&mut opened.results, json!({"id": id, "path": dotted(&path), "success": ok, "result": result_values.iter().map(Value::json).collect::<Vec<_>>(), "t": wbs_common::now_seconds()}));
             }
             opened.stats = json!({
                 "messages": consumer.messages, "bytes": consumer.bytes_in, "frames": consumer.decoder.frames, "crc_errors": consumer.decoder.checksum_errors,

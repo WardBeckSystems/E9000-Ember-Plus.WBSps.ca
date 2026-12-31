@@ -434,7 +434,7 @@ pub fn start(typed_address: &str) -> Result<(), String> {
         if last_test.running {
             return Err(format!("a test of {} is running", last_test.address));
         }
-        *last_test = Last { address: address.clone(), running: true, started: wbs_common::now_f64(), ..Default::default() };
+        *last_test = Last { address: address.clone(), running: true, started: wbs_common::now_seconds(), ..Default::default() };
     }
     crate::event(format!("test of {address} started"));
     std::thread::Builder::new()
