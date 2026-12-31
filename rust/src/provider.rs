@@ -84,7 +84,9 @@ pub(crate) fn serve_callers(listener: TcpListener, source: &'static dyn Source, 
         std::thread::Builder::new()
             .name("ember-consumer".into())
             .spawn(move || {
-                let reason = session(stream, source, receiver, &watched, &requests, may_write).err().unwrap_or_default();
+                // Why: a route that fails must not leave the consumer in the list (and its place taken)
+                let outcome = wbs_common::guard(|| session(stream, source, receiver, &watched, &requests, may_write));
+                let reason = outcome.unwrap_or_else(|| Err("a route failed".into())).err().unwrap_or_default();
                 clients().retain(|client| client.peer != peer);
                 crate::event(format!("consumer {peer} left{}", if reason.is_empty() { String::new() } else { format!(" ({reason})") }));
             })
