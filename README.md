@@ -330,34 +330,7 @@ Hold the model number E9000 for 0.6 s: the board opens.
 <!-- made:use -->
 Open the XTM at [#discovery-7](https://xtm.wbsps.ca/#discovery-7). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
-**E9000 Ember+ Node**
-
-1. PUSH ADVERTISE until it lights: controllers see it.
-2. WATCH CONTROL lit: others may set values.
-3. TYPE a provider address in the box.
-4. PUSH ADD to open it.
-5. WATCH the port. The count shows who reads.
-
-**E9000 Ember+ Providers**
-
-1. PICK a provider in the list.
-2. PUSH × to forget one you added.
-3. WATCH its key light. The tree opens beside.
-
-**E9000 Ember+ Viewer**
-
-1. PICK a provider in the list beside it.
-2. PICK a node to open it.
-3. PICK a parameter to see its fields.
-4. PUSH its value to edit it.
-5. TYPE the new value, then Enter.
-6. WATCH the new value in the tree.
-
-**E9000 Ember+ Test**
-
-1. PICK a provider in the list.
-2. PUSH TEST on the first module.
-3. WATCH the lamps. Green is pass, red fail.
+The steps of each job are in the [Manual](#manual).
 <!-- /made:use -->
 
 The tab has four modules. EMBER+ NODE serves this Tap's tree to other equipment. EMBER+ PROVIDERS lists the trees that
