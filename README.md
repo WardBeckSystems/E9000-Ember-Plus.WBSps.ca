@@ -485,7 +485,7 @@ Crate [`wbs-ember`](https://github.com/WardBeckSystems/E9000-Ember-Plus.WBSps.ca
 ## Build with it
 
 <!-- made:build -->
-The crate `wbs-ember` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/Ember-Plus.WBSps.ca`. It builds there, not alone. Another crate of the workspace uses it with:
+The crate `wbs-ember` is a member of the workspace of the [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap), where this repo is `modules/Ember-Plus.WBSps.ca`. It builds there, and alone in a clone of this repository. Another crate of the workspace uses it with:
 
 ```toml
 [dependencies]
@@ -522,14 +522,15 @@ npm install && npx vite
 ```
 <!-- /made:build -->
 
-The crate is a member of the Tap's workspace. In a crate of that workspace, add this line. The example above then
+The crate builds alone, in a clone of this repository: Cargo gets the shared crates from Ward-Beck-Module-Core. The
+crate is also a member of the Tap's workspace. In a crate of that workspace, add this line. The example above then
 builds there.
 
 ```toml
 wbs-ember.workspace = true
 ```
 
-Build and test it in the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
+Build and test it alone: `cargo test --locked --manifest-path rust/Cargo.toml`. In the Tap: `cargo test -p wbs-ember`. The test compiles and runs the example (it is in
 `rust/src/lib.rs`).
 
 ## Reuse it

@@ -6,90 +6,94 @@
    "unit": "api",
    "status": "skipped",
    "why": "--no-api",
-   "date": "2026-12-28T10:02:31Z",
-   "fingerprint": "6a1a78b6ad2689e4bf50931ba1cc490144d19e514d28e125f46eac540bf96d36",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "a6fec1d342f689ee33da1c36487dccba18626011",
+   "date": "2026-12-31T06:11:16Z",
+   "fingerprint": "a984e828ca3704f037b69c0014c8935f0445b29a6769d535f9071b3cf36b5724",
+   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
+   "moduleCommit": "eac823909a1ed2ecd29e7429d5584a6bc6f8b8a2",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "6d10705646cc"
+   "dependencies": "af59f4c80e8e"
   },
   "checks": {
    "format": 1,
    "unit": "checks",
    "status": "skipped",
    "why": "none listed",
-   "date": "2026-12-28T10:02:31Z",
-   "fingerprint": "6a1a78b6ad2689e4bf50931ba1cc490144d19e514d28e125f46eac540bf96d36",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "a6fec1d342f689ee33da1c36487dccba18626011",
+   "date": "2026-12-31T06:11:16Z",
+   "fingerprint": "a984e828ca3704f037b69c0014c8935f0445b29a6769d535f9071b3cf36b5724",
+   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
+   "moduleCommit": "eac823909a1ed2ecd29e7429d5584a6bc6f8b8a2",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "6d10705646cc"
+   "dependencies": "af59f4c80e8e"
   },
   "golden": {
    "format": 1,
    "unit": "golden",
    "status": "pass",
    "why": "1 view(s) as stored",
-   "date": "2026-12-28T10:02:31Z",
-   "fingerprint": "6a1a78b6ad2689e4bf50931ba1cc490144d19e514d28e125f46eac540bf96d36",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "a6fec1d342f689ee33da1c36487dccba18626011",
+   "date": "2026-12-31T06:11:17Z",
+   "fingerprint": "a984e828ca3704f037b69c0014c8935f0445b29a6769d535f9071b3cf36b5724",
+   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
+   "moduleCommit": "eac823909a1ed2ecd29e7429d5584a6bc6f8b8a2",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "6d10705646cc"
+   "dependencies": "af59f4c80e8e"
   },
   "links": {
    "format": 1,
    "unit": "links",
    "status": "pass",
-   "why": "4 pages, 19 links, external skipped",
-   "date": "2026-12-28T10:02:31Z",
-   "fingerprint": "6a1a78b6ad2689e4bf50931ba1cc490144d19e514d28e125f46eac540bf96d36",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "a6fec1d342f689ee33da1c36487dccba18626011",
+   "why": "5 pages (built-in check: relative paths; no anchors, no outside hosts)",
+   "date": "2026-12-31T06:11:14Z",
+   "fingerprint": "a984e828ca3704f037b69c0014c8935f0445b29a6769d535f9071b3cf36b5724",
+   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
+   "moduleCommit": "eac823909a1ed2ecd29e7429d5584a6bc6f8b8a2",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "6d10705646cc"
+   "dependencies": "af59f4c80e8e"
   },
   "rust": {
    "format": 1,
    "unit": "rust",
-   "status": "skipped",
-   "why": "--no-rust",
-   "date": "2026-12-28T10:02:31Z",
-   "fingerprint": "6a1a78b6ad2689e4bf50931ba1cc490144d19e514d28e125f46eac540bf96d36",
-   "shellCommit": "79035fb45620088712e332b8bd3c509efa43c865",
-   "moduleCommit": "a6fec1d342f689ee33da1c36487dccba18626011",
+   "status": "pass",
+   "why": "cargo SUB MODULE - Ember-Plus.WBSps.ca/rust/Cargo.toml: 44 passed, 0 failed",
+   "date": "2026-12-31T06:11:16Z",
+   "fingerprint": "a984e828ca3704f037b69c0014c8935f0445b29a6769d535f9071b3cf36b5724",
+   "shellCommit": "b9ffeea9005bfe1d02e7f50dd8909aeb028a77d7",
+   "moduleCommit": "eac823909a1ed2ecd29e7429d5584a6bc6f8b8a2",
    "tools": {
     "node": "24.11",
     "chrome": "159",
     "vite": "8.3.8"
    },
-   "dependencies": "6d10705646cc"
+   "dependencies": "af59f4c80e8e"
   }
  },
  "sets": {
-  "6d10705646cc": [
+  "af59f4c80e8e": [
+   "SUB MODULE - Ember-Plus.WBSps.ca/.github/complexity-baseline.json",
+   "SUB MODULE - Ember-Plus.WBSps.ca/.github/workflows/complexity.yml",
    "SUB MODULE - Ember-Plus.WBSps.ca/.github/workflows/links.yml",
    "SUB MODULE - Ember-Plus.WBSps.ca/.github/workflows/test.yml",
+   "SUB MODULE - Ember-Plus.WBSps.ca/BLOCKS.md",
    "SUB MODULE - Ember-Plus.WBSps.ca/LICENSE",
    "SUB MODULE - Ember-Plus.WBSps.ca/NOTICE",
    "SUB MODULE - Ember-Plus.WBSps.ca/README.md",
    "SUB MODULE - Ember-Plus.WBSps.ca/TEST.md",
+   "SUB MODULE - Ember-Plus.WBSps.ca/blocks.json",
    "SUB MODULE - Ember-Plus.WBSps.ca/docs/bucket.png",
    "SUB MODULE - Ember-Plus.WBSps.ca/docs/front-e9000-ember-providers.png",
    "SUB MODULE - Ember-Plus.WBSps.ca/docs/front-e9000-ember-test.png",
