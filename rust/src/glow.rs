@@ -842,6 +842,10 @@ fn result_of(result_tlv: &Tlv) -> Item {
     }
 }
 
+/// The most numbers in the path of an element. Why: each child keeps a copy of the path, so a message with one very long
+/// path and many children took more memory than the machine has.
+const DEEPEST_PATH: usize = 64;
+
 /// Reads one element (or command) under `parent`, and its children. Why: `decode` uses it for both forms.
 fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut Decoded) {
     let place = || if parent.is_empty() { "root".to_string() } else { parent.iter().map(u32::to_string).collect::<Vec<_>>().join(".") };
@@ -895,6 +899,10 @@ fn walk(element_tlv: &Tlv, parent: &[u32], parent_kind: Option<Kind>, out: &mut 
         element_path.push(number);
         element_path
     };
+    if path.len() > DEEPEST_PATH {
+        out.warn(format!("a path of {} numbers skipped", path.len()));
+        return;
+    }
     let mut element = Element::bare(kind, path.clone());
     if kind == Kind::Template {
         // The template's element is read apart: it is a definition, not an element of the tree.

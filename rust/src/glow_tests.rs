@@ -244,3 +244,13 @@ fn a_value_that_does_not_fit_is_refused() {
     assert_eq!(Value::from_json(&json!("0a ff"), Some(TYPE_OCTETS)), Some(Value::Octets(vec![10, 255])));
     assert_eq!(Value::from_json(&json!(null), Some(TYPE_TRIGGER)), Some(Value::Null));
 }
+
+/// An element with a path longer than any tree is skipped with its children, and the message still reads.
+#[test]
+fn a_path_without_end_is_skipped() {
+    let mut node = Element::new(Kind::Node, vec![1; 5_000], "deep");
+    node.children = vec![Element::new(Kind::Parameter, vec![1; 5_001], "level")];
+    let decoded = decode(&elements(&[node, Element::new(Kind::Node, vec![1; 64], "good")])).unwrap();
+    let paths: Vec<usize> = decoded.items.iter().filter_map(|item| if let Item::Element(element) = item { Some(element.path.len()) } else { None }).collect();
+    assert_eq!(paths, [64]);
+}
