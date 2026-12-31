@@ -91,6 +91,217 @@ Ember-Plus.WBSps.ca holds the **Ember+** module of the Ward-Beck Audio Tap: its 
 - The user asked for it (user, 2026-12-12: "an ember+ viewer and tester … I would like to transmit an ember tree that
   is all the NMOS-IS12 and connections as well"; "just call it WBS Ember tree").
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+- E9000 Ember+ Node
+- E9000 Ember+ Providers
+- E9000 Ember+ Viewer
+- E9000 Ember+ Test
+
+### E9000 Ember+ Node
+
+#### What it is for
+
+This module offers the whole Audio Tap to Ember+ controllers as one tree. Ember+ is a control protocol that many broadcast mixers, routers and control panels use. It also adds other providers for the viewer beside it.
+
+#### How it works
+
+The Audio Tap is an Ember+ provider on TCP (Transmission Control Protocol) port 9000. A consumer connects to the address of this computer and port 9000. The tree has the parameters of each Tap module and a matrix with the routes of the router. Changes go to the consumers without a new question.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **CONTROL** | Permits consumers to set values, connect crosspoints and call functions. When it is off, they can only read. It starts on, and lights in a warning colour. |
+| 2 | **ADVERTISE** | Announces the tree on Bonjour, so that consumers find it. It starts on. |
+| 3 | **TEST** | Checks the provider that is open in the viewer. With no open provider, it checks the tree of this Tap. The result shows in EMBER+ TEST. |
+| 4 | **State screen** | Shows ON BONJOUR, SERVED or LOCAL, the port, and the number of consumers. LOCAL means that only this computer can connect. |
+| 5 | **Address box** | Takes the address of a provider as host:port. Without a port, the Tap uses 9000. |
+| 6 | **ADD** | Adds the provider and opens it in the viewer. |
+
+#### How to connect an Ember+ controller to the Tap
+
+1. Push ADVERTISE until it lights.
+2. Push CONTROL until it lights, if the controller must change values.
+3. Set the address of this computer and port 9000 in the controller.
+4. Open the tree in the controller.
+5. Look at the state screen.
+
+**Result:** The state screen shows one more CONSUMER, and the controller shows the WBS Ember tree.
+
+#### How to route a signal from a controller
+
+1. Connect the controller to port 9000.
+2. Open connections, then router, in its tree.
+3. Connect a source to a target in that matrix.
+
+**Result:** The router of the Tap makes the same route.
+
+#### How to look at the tree of another device
+
+1. Type the address and port of the device in the address box.
+2. Push ADD.
+
+**Result:** The device is in EMBER+ PROVIDERS, and its tree opens in the viewer.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The state screen shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap on this computer. If you do not have it, push the NO TAP screen to download it. |
+| The screen shows PORT TAKEN. | Another Ember+ program on this computer uses port 9000. | Stop that program, or start the Tap with another port in WBS\_EMBER\_PORT. |
+| The screen shows LOCAL, and other computers cannot connect. | The install profile of the Tap does not serve the network. | Install the Tap again with a profile that announces. |
+| The controller shows values but its changes come back. | CONTROL is off. | Push CONTROL until it lights. |
+
+#### Good to know
+
+- At most 32 consumers can be connected at the same time.
+- A talk key that a consumer holds is released when its connection stops.
+
+### E9000 Ember+ Providers
+
+#### What it is for
+
+This module lists the Ember+ trees that you can open: this Tap, the devices that announce themselves and the addresses that you added. Start here to look at a tree.
+
+#### How it works
+
+The Audio Tap listens to Bonjour for providers. One provider can be open at a time. Its tree shows in EMBER+ VIEWER, and TEST in EMBER+ NODE checks it.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **List** | Shows the name and the address of each provider. Push a line to open it, and push it again to close it. The line lights while the provider is open and answers. |
+| 2 | **×** | On a line that you added. Forgets a provider that you added by hand. |
+
+#### How to open a provider
+
+1. Find the device by its name or address.
+2. Push its line.
+3. Wait until the line lights.
+4. Look at EMBER+ VIEWER.
+
+**Result:** The tree of the device shows in the viewer.
+
+#### How to remove a provider that you do not need
+
+1. Find the line that has ×.
+2. Push ×.
+
+**Result:** The line goes away. If it was open, the viewer closes it.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The list shows “Listening…”. | No provider is known. | Type the address of the device in EMBER+ NODE and push ADD. |
+| The line does not light. | The device does not answer at that address. | Read the cause in the viewer. Then test the address, the port and the firewall. |
+| A device is on the network but not in the list. | It does not announce itself on Bonjour. | Add it by its address in EMBER+ NODE. |
+
+### E9000 Ember+ Viewer
+
+#### What it is for
+
+This wide module shows the tree of one Ember+ provider with live values. Use it to find the path of a parameter, to try a value or to make a crosspoint.
+
+#### How it works
+
+The viewer reads only the nodes that you open. It then follows each change, and also the meters in that node. Your changes go to the provider, and the tree shows what the provider answers. The marks in the tree tell the kind: ▸ is a node, = a parameter, # a matrix and ƒ a function.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Tree** | Shows the elements and the values of the parameters. Push a node to open or close it. Push another element to see its fields. |
+| 2 | **Fields** | Show the path, kind, type, access, range and other facts of the picked element. |
+| 3 | **value** | In the fields of a parameter. Shows the value of the parameter. Push it to change it. Type the value and push Enter, or pick from the list. Escape stops the change. |
+| 4 | **Crosspoints** | In the fields of a matrix. Show the matrix as a grid of targets and sources. Push a crosspoint to connect or disconnect it. |
+| 5 | **CONNECT** | In the fields of a large matrix. Connects the target and the source that you pick in the two lists. A large matrix has this key in place of the grid. |
+| 6 | **INVOKE** | In the fields of a function. Calls the function with the values that you typed. The answer shows as result. |
+| 7 | **Message line** | Below the fields. Shows sent, invoked, or the error. |
+
+#### How to change a parameter
+
+1. Push a provider in EMBER+ PROVIDERS.
+2. Push the nodes until you see the parameter.
+3. Push the parameter and read its range.
+4. Push value, type the new value and push Enter.
+
+**Result:** The message line shows sent, and the tree shows the new value.
+
+#### How to find the path of a parameter for a control panel
+
+1. Open the nodes until you see the parameter.
+2. Push the parameter.
+3. Read path in the fields.
+
+**Result:** You have the number path, such as 1.2.3, to type in the panel.
+
+#### How to make a crosspoint
+
+1. Push the matrix in the tree.
+2. Find the target at the left and the source at the top.
+3. Push the box where they meet.
+
+**Result:** The box lights when the provider made the connection.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The value does not change after Enter. | The provider refused it: the value is out of range or control is off. | Read refused and range in the fields. For this Tap, push CONTROL in EMBER+ NODE. |
+| A push on value does nothing. | The access of the parameter is read. | Look for a parameter with the access read/write. |
+| The tree shows “Walking…” and nothing else. | The provider is slow or gives no elements. | Wait. Then push TEST in EMBER+ NODE to find the cause. |
+
+### E9000 Ember+ Test
+
+#### What it is for
+
+This module checks an Ember+ provider from top to bottom and gives a verdict. Use it when a controller and a device do not understand each other.
+
+#### How it works
+
+The test opens its own connection to the provider, reads the whole tree and compares it with the rules of Ember+. It changes nothing on the device. Each check has a lamp: green is pass, yellow is a warning and red is a fault.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **Verdict** | Shows EMBER+ TESTING… during a test, then EMBER+ TEST with PASS, WARN or FAIL. It is the title at the foot. |
+| 2 | **Head line** | Shown after a test. Shows the address, the number of elements and the time of the test in ms. |
+| 3 | **Checks** | Show a lamp, a name and the detail of each check: connect, keep-alive, root, framing, decode, walk, numbers, parameters, matrices and functions. |
+
+#### How to test a device
+
+1. Push the device in EMBER+ PROVIDERS.
+2. Wait until its line lights.
+3. Push TEST in EMBER+ NODE.
+4. Wait until the title shows a verdict.
+5. Read the detail of each yellow or red lamp.
+
+**Result:** You have a list of faults to give to the maker of the device.
+
+#### How to test the tree of this Tap
+
+1. Push the open line in EMBER+ PROVIDERS to close it.
+2. Push TEST in EMBER+ NODE.
+3. Read the verdict at the foot.
+
+**Result:** The title shows PASS when the tree is correct.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| The lamp of connect is red. | The device does not answer at that address. | Test the address, the port and the firewall. Then push TEST again. |
+| The test takes a long time. | The device has a large tree, or it answers slowly. | Wait for the verdict. Then read the slowest answer at walk. |
+| The test checked the wrong device. | TEST uses the open provider, or this Tap when none is open. | Open the correct provider first, and push TEST again. |
+<!-- /made:manual -->
+
 ## Front
 
 <!-- made:front -->

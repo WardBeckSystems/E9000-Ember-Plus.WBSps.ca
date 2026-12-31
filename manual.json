@@ -1,0 +1,339 @@
+{
+  "modules": [
+    {
+      "model": "E9000",
+      "name": "Ember+ Node",
+      "purpose": "This module offers the whole Audio Tap to Ember+ controllers as one tree. Ember+ is a control protocol that many broadcast mixers, routers and control panels use. It also adds other providers for the viewer beside it.",
+      "works": "The Audio Tap is an Ember+ provider on TCP (Transmission Control Protocol) port 9000. A consumer connects to the address of this computer and port 9000. The tree has the parameters of each Tap module and a matrix with the routes of the router. Changes go to the consumers without a new question.",
+      "controls": [
+        {
+          "name": "CONTROL",
+          "does": "Permits consumers to set values, connect crosspoints and call functions. When it is off, they can only read. It starts on, and lights in a warning colour.",
+          "match": [
+            "[data-em=\"control\"]"
+          ]
+        },
+        {
+          "name": "ADVERTISE",
+          "does": "Announces the tree on Bonjour, so that consumers find it. It starts on.",
+          "match": [
+            "[data-em=\"advertise\"]"
+          ]
+        },
+        {
+          "name": "TEST",
+          "does": "Checks the provider that is open in the viewer. With no open provider, it checks the tree of this Tap. The result shows in EMBER+ TEST.",
+          "match": [
+            "[data-em-act=\"test\"]"
+          ]
+        },
+        {
+          "name": "State screen",
+          "does": "Shows ON BONJOUR, SERVED or LOCAL, the port, and the number of consumers. LOCAL means that only this computer can connect.",
+          "match": [
+            "[data-em-mode]"
+          ]
+        },
+        {
+          "name": "Address box",
+          "does": "Takes the address of a provider as host:port. Without a port, the Tap uses 9000.",
+          "match": [
+            "[data-em-addr]"
+          ]
+        },
+        {
+          "name": "ADD",
+          "does": "Adds the provider and opens it in the viewer.",
+          "match": [
+            "[data-em-act=\"add\"]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "connect an Ember+ controller to the Tap",
+          "steps": [
+            "Push ADVERTISE until it lights.",
+            "Push CONTROL until it lights, if the controller must change values.",
+            "Set the address of this computer and port 9000 in the controller.",
+            "Open the tree in the controller.",
+            "Look at the state screen."
+          ],
+          "result": "The state screen shows one more CONSUMER, and the controller shows the WBS Ember tree."
+        },
+        {
+          "title": "route a signal from a controller",
+          "steps": [
+            "Connect the controller to port 9000.",
+            "Open connections, then router, in its tree.",
+            "Connect a source to a target in that matrix."
+          ],
+          "result": "The router of the Tap makes the same route."
+        },
+        {
+          "title": "look at the tree of another device",
+          "steps": [
+            "Type the address and port of the device in the address box.",
+            "Push ADD."
+          ],
+          "result": "The device is in EMBER+ PROVIDERS, and its tree opens in the viewer."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The state screen shows NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap on this computer. If you do not have it, push the NO TAP screen to download it."
+        },
+        {
+          "sign": "The screen shows PORT TAKEN.",
+          "cause": "Another Ember+ program on this computer uses port 9000.",
+          "remedy": "Stop that program, or start the Tap with another port in WBS_EMBER_PORT."
+        },
+        {
+          "sign": "The screen shows LOCAL, and other computers cannot connect.",
+          "cause": "The install profile of the Tap does not serve the network.",
+          "remedy": "Install the Tap again with a profile that announces."
+        },
+        {
+          "sign": "The controller shows values but its changes come back.",
+          "cause": "CONTROL is off.",
+          "remedy": "Push CONTROL until it lights."
+        }
+      ],
+      "notes": [
+        "At most 32 consumers can be connected at the same time.",
+        "A talk key that a consumer holds is released when its connection stops."
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Providers",
+      "purpose": "This module lists the Ember+ trees that you can open: this Tap, the devices that announce themselves and the addresses that you added. Start here to look at a tree.",
+      "works": "The Audio Tap listens to Bonjour for providers. One provider can be open at a time. Its tree shows in EMBER+ VIEWER, and TEST in EMBER+ NODE checks it.",
+      "controls": [
+        {
+          "name": "List",
+          "does": "Shows the name and the address of each provider. Push a line to open it, and push it again to close it. The line lights while the provider is open and answers.",
+          "match": [
+            ".dv-m498-body"
+          ]
+        },
+        {
+          "name": "×",
+          "where": "On a line that you added",
+          "does": "Forgets a provider that you added by hand.",
+          "match": [
+            ".dv-x"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "open a provider",
+          "steps": [
+            "Find the device by its name or address.",
+            "Push its line.",
+            "Wait until the line lights.",
+            "Look at EMBER+ VIEWER."
+          ],
+          "result": "The tree of the device shows in the viewer."
+        },
+        {
+          "title": "remove a provider that you do not need",
+          "steps": [
+            "Find the line that has ×.",
+            "Push ×."
+          ],
+          "result": "The line goes away. If it was open, the viewer closes it."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The list shows “Listening…”.",
+          "cause": "No provider is known.",
+          "remedy": "Type the address of the device in EMBER+ NODE and push ADD."
+        },
+        {
+          "sign": "The line does not light.",
+          "cause": "The device does not answer at that address.",
+          "remedy": "Read the cause in the viewer. Then test the address, the port and the firewall."
+        },
+        {
+          "sign": "A device is on the network but not in the list.",
+          "cause": "It does not announce itself on Bonjour.",
+          "remedy": "Add it by its address in EMBER+ NODE."
+        }
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Viewer",
+      "purpose": "This wide module shows the tree of one Ember+ provider with live values. Use it to find the path of a parameter, to try a value or to make a crosspoint.",
+      "works": "The viewer reads only the nodes that you open. It then follows each change, and also the meters in that node. Your changes go to the provider, and the tree shows what the provider answers. The marks in the tree tell the kind: ▸ is a node, = a parameter, # a matrix and ƒ a function.",
+      "controls": [
+        {
+          "name": "Tree",
+          "does": "Shows the elements and the values of the parameters. Push a node to open or close it. Push another element to see its fields.",
+          "match": [
+            "[data-em-tree]"
+          ]
+        },
+        {
+          "name": "Fields",
+          "does": "Show the path, kind, type, access, range and other facts of the picked element.",
+          "match": [
+            "[data-em-props]"
+          ]
+        },
+        {
+          "name": "value",
+          "where": "In the fields of a parameter",
+          "does": "Shows the value of the parameter. Push it to change it. Type the value and push Enter, or pick from the list. Escape stops the change.",
+          "match": [
+            "[data-em-set]"
+          ]
+        },
+        {
+          "name": "Crosspoints",
+          "where": "In the fields of a matrix",
+          "does": "Show the matrix as a grid of targets and sources. Push a crosspoint to connect or disconnect it.",
+          "match": [
+            ".em-grid"
+          ]
+        },
+        {
+          "name": "CONNECT",
+          "where": "In the fields of a large matrix",
+          "does": "Connects the target and the source that you pick in the two lists. A large matrix has this key in place of the grid."
+        },
+        {
+          "name": "INVOKE",
+          "where": "In the fields of a function",
+          "does": "Calls the function with the values that you typed. The answer shows as result."
+        },
+        {
+          "name": "Message line",
+          "where": "Below the fields",
+          "does": "Shows sent, invoked, or the error.",
+          "match": [
+            "[data-em-msg]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "change a parameter",
+          "steps": [
+            "Push a provider in EMBER+ PROVIDERS.",
+            "Push the nodes until you see the parameter.",
+            "Push the parameter and read its range.",
+            "Push value, type the new value and push Enter."
+          ],
+          "result": "The message line shows sent, and the tree shows the new value."
+        },
+        {
+          "title": "find the path of a parameter for a control panel",
+          "steps": [
+            "Open the nodes until you see the parameter.",
+            "Push the parameter.",
+            "Read path in the fields."
+          ],
+          "result": "You have the number path, such as 1.2.3, to type in the panel."
+        },
+        {
+          "title": "make a crosspoint",
+          "steps": [
+            "Push the matrix in the tree.",
+            "Find the target at the left and the source at the top.",
+            "Push the box where they meet."
+          ],
+          "result": "The box lights when the provider made the connection."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The value does not change after Enter.",
+          "cause": "The provider refused it: the value is out of range or control is off.",
+          "remedy": "Read refused and range in the fields. For this Tap, push CONTROL in EMBER+ NODE."
+        },
+        {
+          "sign": "A push on value does nothing.",
+          "cause": "The access of the parameter is read.",
+          "remedy": "Look for a parameter with the access read/write."
+        },
+        {
+          "sign": "The tree shows “Walking…” and nothing else.",
+          "cause": "The provider is slow or gives no elements.",
+          "remedy": "Wait. Then push TEST in EMBER+ NODE to find the cause."
+        }
+      ]
+    },
+    {
+      "model": "E9000",
+      "name": "Ember+ Test",
+      "purpose": "This module checks an Ember+ provider from top to bottom and gives a verdict. Use it when a controller and a device do not understand each other.",
+      "works": "The test opens its own connection to the provider, reads the whole tree and compares it with the rules of Ember+. It changes nothing on the device. Each check has a lamp: green is pass, yellow is a warning and red is a fault.",
+      "controls": [
+        {
+          "name": "Verdict",
+          "does": "Shows EMBER+ TESTING… during a test, then EMBER+ TEST with PASS, WARN or FAIL. It is the title at the foot.",
+          "match": [
+            "[data-em-verdict]"
+          ]
+        },
+        {
+          "name": "Head line",
+          "where": "Shown after a test",
+          "does": "Shows the address, the number of elements and the time of the test in ms."
+        },
+        {
+          "name": "Checks",
+          "does": "Show a lamp, a name and the detail of each check: connect, keep-alive, root, framing, decode, walk, numbers, parameters, matrices and functions.",
+          "match": [
+            "[data-em-checks]"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "test a device",
+          "steps": [
+            "Push the device in EMBER+ PROVIDERS.",
+            "Wait until its line lights.",
+            "Push TEST in EMBER+ NODE.",
+            "Wait until the title shows a verdict.",
+            "Read the detail of each yellow or red lamp."
+          ],
+          "result": "You have a list of faults to give to the maker of the device."
+        },
+        {
+          "title": "test the tree of this Tap",
+          "steps": [
+            "Push the open line in EMBER+ PROVIDERS to close it.",
+            "Push TEST in EMBER+ NODE.",
+            "Read the verdict at the foot."
+          ],
+          "result": "The title shows PASS when the tree is correct."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "The lamp of connect is red.",
+          "cause": "The device does not answer at that address.",
+          "remedy": "Test the address, the port and the firewall. Then push TEST again."
+        },
+        {
+          "sign": "The test takes a long time.",
+          "cause": "The device has a large tree, or it answers slowly.",
+          "remedy": "Wait for the verdict. Then read the slowest answer at walk."
+        },
+        {
+          "sign": "The test checked the wrong device.",
+          "cause": "TEST uses the open provider, or this Tap when none is open.",
+          "remedy": "Open the correct provider first, and push TEST again."
+        }
+      ]
+    }
+  ]
+}
