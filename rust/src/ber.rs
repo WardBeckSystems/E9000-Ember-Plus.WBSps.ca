@@ -323,7 +323,12 @@ pub enum BerError {
     BadTag,
     BadLength,
     TooDeep,
+    TooMany,
 }
+
+/// The most elements of one message. Why: an element of two bytes takes about fifty bytes of memory, and a message can
+/// have 16 mebibytes. The largest tree of a real provider comes in many messages.
+const MOST_ELEMENTS: usize = 1_000_000;
 
 /// The reason as text ("BER: truncated" …). Why: the errors go into the events and the API (Application Programming Interface).
 impl std::fmt::Display for BerError {
@@ -333,6 +338,7 @@ impl std::fmt::Display for BerError {
             BerError::BadTag => "BER: bad tag",
             BerError::BadLength => "BER: bad length",
             BerError::TooDeep => "BER: nested too deep",
+            BerError::TooMany => "BER: too many elements",
         })
     }
 }
@@ -341,14 +347,16 @@ impl std::fmt::Display for BerError {
 ///
 /// Why: glow.rs reads each message with it.
 pub fn read(bytes: &[u8]) -> Result<(Tlv, &[u8]), BerError> {
-    read_at(bytes, 0)
+    read_at(bytes, 0, &mut { MOST_ELEMENTS })
 }
 
-/// Reads one TLV at nesting `depth` (at most 64). Why: a deep or bad message must not overflow the stack.
-fn read_at(bytes: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
+/// Reads one TLV at nesting `depth` (at most 64), and takes it from the elements that are `left`. Why: a deep or bad
+/// message must not overflow the stack or fill the memory.
+fn read_at<'a>(bytes: &'a [u8], depth: usize, left: &mut usize) -> Result<(Tlv, &'a [u8]), BerError> {
     if depth > 64 {
         return Err(BerError::TooDeep);
     }
+    *left = left.checked_sub(1).ok_or(BerError::TooMany)?;
     let first = *bytes.first().ok_or(BerError::Truncated)?;
     let class = first >> 6;
     let constructed = first & 0x20 != 0;
@@ -396,7 +404,7 @@ fn read_at(bytes: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
             let mut kids = Vec::new();
             let mut remaining = body;
             while !remaining.is_empty() {
-                let (child, more) = read_at(remaining, depth + 1)?;
+                let (child, more) = read_at(remaining, depth + 1, left)?;
                 kids.push(child);
                 remaining = more;
             }
@@ -415,7 +423,7 @@ fn read_at(bytes: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
                 if remaining.is_empty() {
                     return Err(BerError::Truncated);
                 }
-                let (child, more) = read_at(remaining, depth + 1)?;
+                let (child, more) = read_at(remaining, depth + 1, left)?;
                 kids.push(child);
                 remaining = more;
             }
@@ -426,6 +434,19 @@ fn read_at(bytes: &[u8], depth: usize) -> Result<(Tlv, &[u8]), BerError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A message has a limit of elements, also when each one is empty.
+    #[test]
+    fn a_message_has_a_limit_of_elements() {
+        let message = |count: usize| {
+            let mut bytes = vec![0x30, 0x80];
+            bytes.extend([0x05, 0x00].repeat(count));
+            bytes.extend([0, 0]);
+            bytes
+        };
+        assert!(read(&message(MOST_ELEMENTS - 1)).is_ok());
+        assert_eq!(read(&message(MOST_ELEMENTS)).unwrap_err(), BerError::TooMany);
+    }
 
     /// Checks the INTEGER round trip and the shortest form.
     #[test]
