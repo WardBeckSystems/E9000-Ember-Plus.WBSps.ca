@@ -138,7 +138,7 @@ fn stream_values_read_in_each_format() {
     assert_eq!((0..32).filter(|format| stream_size(*format).is_some()).count(), 18);
 }
 
-/// Checks the round trip of the factor, formula, default and schema fields of each kind, and the JSON of a factor (issue #5).
+/// Checks the round trip of the factor, formula, default and schema fields of each kind, and the JSON (JavaScript Object Notation) of a factor (issue #5).
 #[test]
 fn the_other_fields_round_trip() {
     let mut gain = Element::new(Kind::Parameter, vec![1, 1], "gain");
